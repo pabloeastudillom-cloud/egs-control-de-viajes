@@ -64,9 +64,12 @@ const Reports = {
                 </div>
                 <div id="report-content"></div>
             </div>
+
+            <div id="whatif-simulator-card" style="margin-top: 20px;"></div>
         `;
 
         await this.loadReport();
+        this.renderWhatIfCard(allTrips);
     },
 
     buildPayrollRows(approvedTrips) {
@@ -858,5 +861,138 @@ const Reports = {
         } catch (err) {
             App.showToast(err.message || 'No se pudo generar el expediente', 'error');
         }
+    },
+
+    _whatIfTrips: [],
+
+    renderWhatIfCard(allTrips) {
+        const host = document.getElementById('whatif-simulator-card');
+        if (!host) return;
+        const active = (allTrips || []).filter(t => t.status !== 'rejected');
+        this._whatIfTrips = active;
+        const cap = SettingsDB.getReimbursementCap();
+        const initCap = Math.min(200, Math.max(60, Math.round(cap || 120)));
+
+        host.innerHTML = `
+            <div class="card animate-in-delay-2">
+                <div class="card-header">
+                    <div>
+                        <h2>Simulador CFO "¿Qué pasa si...?"</h2>
+                        <div class="card-subtitle">Ajusta políticas en tiempo real sobre el histórico real para proyectar ahorro anual</div>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-sm" id="whatif-apply-btn" onclick="Reports.applyWhatIfCap()">Aplicar este tope</button>
+                </div>
+                <div class="whatif-grid">
+                    <div class="whatif-controls">
+                        <div class="form-group">
+                            <div style="display:flex;justify-content:space-between;align-items:center;">
+                                <label class="form-label" for="whatif-cap">Tope máximo por viaje</label>
+                                <strong class="tabular-nums" id="whatif-cap-val">${TripDB.formatCurrency(initCap)}</strong>
+                            </div>
+                            <input type="range" min="60" max="200" step="5" value="${initCap}" id="whatif-cap" class="whatif-slider" oninput="Reports.updateWhatIf()">
+                        </div>
+                        <div class="form-group" style="margin-top:12px;">
+                            <div style="display:flex;justify-content:space-between;align-items:center;">
+                                <label class="form-label" for="whatif-week">Máx. viajes / semana (0 = sin límite)</label>
+                                <strong class="tabular-nums" id="whatif-week-val">Sin límite</strong>
+                            </div>
+                            <input type="range" min="0" max="15" step="1" value="0" id="whatif-week" class="whatif-slider" oninput="Reports.updateWhatIf()">
+                        </div>
+                        <label style="display:inline-flex;align-items:center;gap:8px;font-size:0.84rem;margin-top:12px;cursor:pointer;">
+                            <input type="checkbox" id="whatif-weekends" onchange="Reports.updateWhatIf()">
+                            <span>Excluir viajes de fin de semana (sáb/dom)</span>
+                        </label>
+                    </div>
+                    <div class="whatif-results" id="whatif-results-area"></div>
+                </div>
+            </div>
+        `;
+        this.updateWhatIf();
+    },
+
+    updateWhatIf() {
+        const capSlider = document.getElementById('whatif-cap');
+        const weekSlider = document.getElementById('whatif-week');
+        const weekendCb = document.getElementById('whatif-weekends');
+        const capValEl = document.getElementById('whatif-cap-val');
+        const weekValEl = document.getElementById('whatif-week-val');
+        const outEl = document.getElementById('whatif-results-area');
+        if (!capSlider || !outEl) return;
+
+        const simCap = Number(capSlider.value || 120);
+        const maxWeek = Number(weekSlider?.value || 0);
+        const dropWeekends = !!weekendCb?.checked;
+        if (capValEl) capValEl.textContent = TripDB.formatCurrency(simCap);
+        if (weekValEl) weekValEl.textContent = maxWeek > 0 ? `${maxWeek} viajes` : 'Sin límite';
+
+        const rows = [...(this._whatIfTrips || [])].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+        const currentCap = SettingsDB.getReimbursementCap();
+        let currentTotal = 0;
+        let simulatedTotal = 0;
+        let impacted = 0;
+        const wkCount = new Map();
+
+        for (const r of rows) {
+            const cur = currentCap > 0 ? Math.min(Number(r.price || 0), currentCap) : Number(r.price || 0);
+            currentTotal += cur;
+            let sim = simCap > 0 ? Math.min(Number(r.price || 0), simCap) : Number(r.price || 0);
+            if (dropWeekends && r.date) {
+                const dow = new Date(`${r.date}T12:00:00Z`).getUTCDay();
+                if (dow === 0 || dow === 6) sim = 0;
+            }
+            if (maxWeek > 0 && sim > 0 && r.date) {
+                const wk = TripDB.getWeekRange(r.date).start;
+                const k = `${r.workerId}|${wk}`;
+                const c = (wkCount.get(k) || 0) + 1;
+                wkCount.set(k, c);
+                if (c > maxWeek) sim = 0;
+            }
+            if (Math.abs(sim - cur) >= 0.01) impacted += 1;
+            simulatedTotal += sim;
+        }
+
+        const diff = currentTotal - simulatedTotal;
+        const pct = currentTotal > 0 ? (diff / currentTotal) * 100 : 0;
+        let spanDays = 30;
+        if (rows.length >= 2) {
+            const t0 = Date.parse(`${rows[0].date}T12:00:00Z`);
+            const t1 = Date.parse(`${rows[rows.length - 1].date}T12:00:00Z`);
+            if (Number.isFinite(t0) && Number.isFinite(t1) && t1 > t0) spanDays = Math.max(30, Math.round((t1 - t0) / 86400000) + 1);
+        }
+        const annualized = (diff / spanDays) * 365;
+
+        outEl.innerHTML = `
+            <div class="stats-grid" style="grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;">
+                <div class="stat-card">
+                    <div class="stat-label">Desembolso Simulado</div>
+                    <div class="stat-value" style="font-size:1.35rem;">${TripDB.formatCurrency(simulatedTotal)}</div>
+                    <div class="stat-sub"><span>Actual: ${TripDB.formatCurrency(currentTotal)}</span></div>
+                </div>
+                <div class="stat-card ${diff >= 0 ? 'success' : 'warning'}">
+                    <div class="stat-label">${diff >= 0 ? 'Ahorro Proyectado' : 'Costo Adicional'}</div>
+                    <div class="stat-value" style="font-size:1.35rem;">${TripDB.formatCurrency(Math.abs(diff))}</div>
+                    <div class="stat-sub"><span>${pct >= 0 ? '-' : '+'}${Math.abs(pct).toFixed(1)}% · ${impacted} viajes</span></div>
+                </div>
+                <div class="stat-card accent" style="grid-column:1/-1;">
+                    <div class="stat-label">Impacto Anualizado Estimado</div>
+                    <div class="stat-value" style="font-size:1.35rem;">${diff >= 0 ? '+' : '-'}${TripDB.formatCurrency(Math.abs(annualized))} / año</div>
+                    <div class="stat-sub"><span>Calculado sobre ${rows.length} viajes reales (${spanDays} días)</span></div>
+                </div>
+            </div>
+        `;
+    },
+
+    applyWhatIfCap() {
+        const simCap = Number(document.getElementById('whatif-cap')?.value || 120);
+        App.confirmModal({
+            title: 'Aplicar nuevo tope de reembolso',
+            message: `¿Actualizar el tope corporativo vigente por viaje a <strong>${TripDB.formatCurrency(simCap)}</strong>? Aplicará a los nuevos viajes registrados.`,
+            confirmText: 'Aplicar tope',
+            onConfirm: async () => {
+                await SettingsDB.setReimbursementCap(simCap);
+                App.showToast(`Tope corporativo actualizado a ${TripDB.formatCurrency(simCap)}`, 'success');
+                await this.render();
+            }
+        });
     }
 };

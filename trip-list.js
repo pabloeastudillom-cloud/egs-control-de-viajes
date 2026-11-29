@@ -19,6 +19,7 @@ const TripList = {
                     <p>Consulta, filtra, audita y descarga comprobantes de todos los viajes registrados</p>
                 </div>
                 <div class="page-header-actions">
+                    <button class="btn btn-secondary btn-sm" onclick="TripList.saveCurrentViewModal()">Guardar vista</button>
                     <button class="btn btn-primary btn-sm" onclick="App.navigateTo('add-trip')">
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                         Registrar Viaje
@@ -71,6 +72,7 @@ const TripList = {
                     </div>
                     <button class="btn btn-secondary btn-sm" style="height: 36px;" onclick="TripList.clearFilters()">Limpiar</button>
                 </div>
+                <div id="saved-views-bar" class="saved-views-bar"></div>
                 <div id="trip-quick-chips" class="quick-filter-chips"></div>
                 <div id="trip-table-container"></div>
             </div>
@@ -111,18 +113,27 @@ const TripList = {
 
         const isDuplicateTrip = (t) => !!t.duplicateOfId && (this.filters.status === 'rejected' || (t.status || 'approved') !== 'rejected');
         const isUnpaidApproved = (t) => (t.status || 'approved') === 'approved' && !t.paidAt;
+        const isGreenLaneTrip = (t) => t.trustLane === 'green' || !!t.autoApproved;
+        const isRiskTrip = (t) => t.trustLane === 'red' || !!t.duplicateOfId || (Array.isArray(t.policyFlags) && t.policyFlags.length > 0);
 
         const allCount = baseTrips.length;
         const duplicatesCount = baseTrips.filter(isDuplicateTrip).length;
         const unpaidCount = baseTrips.filter(isUnpaidApproved).length;
+        const greenCount = baseTrips.filter(isGreenLaneTrip).length;
+        const riskCount = baseTrips.filter(isRiskTrip).length;
 
-        this.renderQuickChips({ allCount, duplicatesCount, unpaidCount });
+        this.renderSavedViews();
+        this.renderQuickChips({ allCount, duplicatesCount, unpaidCount, greenCount, riskCount });
 
         let trips = baseTrips;
         if (this.quickFilter === 'duplicates') {
             trips = baseTrips.filter(isDuplicateTrip);
         } else if (this.quickFilter === 'unpaid') {
             trips = baseTrips.filter(isUnpaidApproved);
+        } else if (this.quickFilter === 'green') {
+            trips = baseTrips.filter(isGreenLaneTrip);
+        } else if (this.quickFilter === 'risk') {
+            trips = baseTrips.filter(isRiskTrip);
         }
 
         trips.sort((a, b) => {
@@ -210,8 +221,8 @@ const TripList = {
                                     <div style="font-size: 0.72rem; color: var(--text-muted);">Subido: ${TripDB.formatUploadDateTime(t.createdAt)}</div>
                                 </td>
                                 <td>
-                                    <div style="font-weight: 600; color: var(--text-primary);">${TripDB.escapeHtml(t.workerName)}</div>
-                                    <div style="font-size: 0.74rem; color: var(--text-muted);">${TripDB.escapeHtml(t.workerId)}</div>
+                                    <div class="pii-mask" style="font-weight: 600; color: var(--text-primary);">${TripDB.escapeHtml(t.workerName)}</div>
+                                    <div class="pii-mask" style="font-size: 0.74rem; color: var(--text-muted);">${TripDB.escapeHtml(t.workerId)}</div>
                                 </td>
                                 <td>
                                     <span class="badge badge-${t.service}">${TripDB.formatServiceLabel(t.service)}</span>
@@ -219,6 +230,10 @@ const TripList = {
                                 </td>
                                 <td>
                                     ${TripDB.formatStatusBadge(t.status, t)}
+                                    <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">
+                                        ${TripDB.formatTrustBadge(t)}
+                                        ${TripDB.formatCfdiBadge(t)}
+                                    </div>
                                     ${t.duplicateOfId ? `<div style="margin-top:4px;"><span class="dup-pill" title="${TripDB.escapeHtml(t.duplicateReason || '')}">⚠ Duplicado #${Number(t.duplicateOfId)}</span></div>` : ''}
                                     ${(t.policyFlags || []).map(f => `<div class="policy-flag-pill" title="${TripDB.escapeHtml(f.message)}">⚑ ${TripDB.escapeHtml(f.message)}</div>`).join('')}
                                 </td>
@@ -259,13 +274,21 @@ const TripList = {
         this.renderBulkActionBar();
     },
 
-    renderQuickChips({ allCount, duplicatesCount, unpaidCount }) {
+    renderQuickChips({ allCount, duplicatesCount, unpaidCount, greenCount = 0, riskCount = 0 }) {
         const el = document.getElementById('trip-quick-chips');
         if (!el) return;
         el.innerHTML = `
             <button type="button" class="quick-chip ${this.quickFilter === '' ? 'active' : ''}" onclick="TripList.setQuickFilter('')">
                 <span>Todos</span>
                 <span class="chip-count">${allCount}</span>
+            </button>
+            <button type="button" class="quick-chip chip-green ${this.quickFilter === 'green' ? 'active' : ''}" onclick="TripList.setQuickFilter('green')">
+                <span>⚡ Carril Verde</span>
+                <span class="chip-count">${greenCount}</span>
+            </button>
+            <button type="button" class="quick-chip chip-warn ${this.quickFilter === 'risk' ? 'active' : ''}" onclick="TripList.setQuickFilter('risk')">
+                <span>🛡 Alertas / Riesgo</span>
+                <span class="chip-count">${riskCount}</span>
             </button>
             <button type="button" class="quick-chip chip-warn ${this.quickFilter === 'duplicates' ? 'active' : ''}" onclick="TripList.setQuickFilter('duplicates')">
                 <span>⚠ Solo duplicados</span>
@@ -276,6 +299,77 @@ const TripList = {
                 <span class="chip-count">${unpaidCount}</span>
             </button>
         `;
+    },
+
+    getSavedViews() {
+        try {
+            const parsed = JSON.parse(localStorage.getItem('egs_saved_views') || '[]');
+            return Array.isArray(parsed) ? parsed : [];
+        } catch {
+            return [];
+        }
+    },
+
+    renderSavedViews() {
+        const host = document.getElementById('saved-views-bar');
+        if (!host) return;
+        const views = this.getSavedViews();
+        if (views.length === 0) {
+            host.innerHTML = '';
+            return;
+        }
+        host.innerHTML = `
+            <span class="saved-views-label">Vistas guardadas:</span>
+            ${views.map((v, idx) => `
+                <span class="saved-view-pill">
+                    <button type="button" onclick="TripList.applySavedView(${idx})">${TripDB.escapeHtml(v.name)}</button>
+                    <button type="button" class="saved-view-del" title="Eliminar vista" onclick="TripList.deleteSavedView(${idx})">×</button>
+                </span>
+            `).join('')}
+        `;
+    },
+
+    saveCurrentViewModal() {
+        const body = `
+            <div class="form-group">
+                <label class="form-label" for="saved-view-name">Nombre de la vista rápida</label>
+                <input type="text" id="saved-view-name" class="form-input" maxlength="40" placeholder="Ej. Pendientes Hermosillo o Carril Verde">
+            </div>
+        `;
+        const footer = `
+            <button type="button" class="btn btn-secondary" onclick="App.closeModal()">Cancelar</button>
+            <button type="button" class="btn btn-primary" id="save-view-confirm">Guardar vista</button>
+        `;
+        App.openModal('Guardar vista de filtros', body, footer);
+        document.getElementById('saved-view-name')?.focus();
+        document.getElementById('save-view-confirm')?.addEventListener('click', () => {
+            const name = (document.getElementById('saved-view-name')?.value || '').trim();
+            if (name.length < 2) {
+                App.showToast('Escribe un nombre para la vista', 'error');
+                return;
+            }
+            const views = this.getSavedViews();
+            views.unshift({ name, filters: { ...this.filters }, quickFilter: this.quickFilter || '' });
+            localStorage.setItem('egs_saved_views', JSON.stringify(views.slice(0, 8)));
+            App.closeModal();
+            this.renderSavedViews();
+            App.showToast(`Vista "${name}" guardada`, 'success');
+        });
+    },
+
+    applySavedView(idx) {
+        const v = this.getSavedViews()[idx];
+        if (!v) return;
+        this.filters = { search: '', worker: '', service: '', status: '', dateFrom: '', dateTo: '', ...(v.filters || {}) };
+        this.quickFilter = v.quickFilter || '';
+        this.render();
+    },
+
+    deleteSavedView(idx) {
+        const views = this.getSavedViews();
+        views.splice(idx, 1);
+        localStorage.setItem('egs_saved_views', JSON.stringify(views));
+        this.renderSavedViews();
     },
 
     setQuickFilter(mode) {
@@ -561,11 +655,27 @@ const TripList = {
                         Registrado el ${trip.createdAt ? new Date(trip.createdAt).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' }) : 'Desconocido'}
                     </div>
                 </div>
-                <div style="display: flex; align-items: center; gap: 8px;">
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                     ${TripDB.formatStatusBadge(trip.status, trip)}
+                    ${TripDB.formatTrustBadge(trip)}
+                    ${TripDB.formatCfdiBadge(trip)}
                     <span class="badge badge-${trip.service}">${TripDB.formatServiceLabel(trip.service)}</span>
                 </div>
             </div>
+
+            ${trip.trustScore !== null && trip.trustScore !== undefined && Array.isArray(trip.trustSignals) && trip.trustSignals.length > 0 ? `
+                <div class="trust-signals-box">
+                    <strong>Análisis de Confianza (${trip.trustScore}/100):</strong>
+                    <span>${trip.trustSignals.map(s => `${TripDB.escapeHtml(s.label)} (${s.delta > 0 ? '+' : ''}${s.delta})`).join(' · ')}</span>
+                </div>
+            ` : ''}
+
+            ${trip.cfdiUuid ? `
+                <div class="cfdi-detail-box">
+                    <strong>Factura Fiscal CFDI 4.0 ${trip.cfdiVerified ? 'Verificada ✓' : 'Adjunta'}</strong>
+                    <div>UUID: <code class="tabular-nums">${TripDB.escapeHtml(trip.cfdiUuid)}</code>${trip.cfdiRfcEmisor ? ` · Emisor: ${TripDB.escapeHtml(trip.cfdiRfcEmisor)}` : ''}${trip.cfdiTotal ? ` · Total XML: ${TripDB.formatCurrency(trip.cfdiTotal)}` : ''}</div>
+                </div>
+            ` : ''}
 
             ${trip.status === 'rejected' && trip.rejectionReason ? `
                 <div class="login-error" style="margin: 0 0 14px 0;">
@@ -780,6 +890,8 @@ const TripList = {
                         <div><div class="field-label">Servicio de Transporte</div><div class="field-val">${TripDB.formatServiceLabel(trip.service)}</div></div>
                         <div><div class="field-label">Tipo / Origen</div><div class="field-val">${TripDB.escapeHtml(TripDB.formatTripTypePlain(trip.origin))}</div></div>
                         <div><div class="field-label">Ubicación / Destino</div><div class="field-val">${TripDB.escapeHtml(trip.destination || 'N/A')}</div></div>
+                        ${trip.trustScore !== null && trip.trustScore !== undefined ? `<div><div class="field-label">Trust Score / Carril</div><div class="field-val">${Number(trip.trustScore)}/100 (${TripDB.escapeHtml(trip.trustLane || 'N/A')})</div></div>` : ''}
+                        ${trip.cfdiUuid ? `<div style="grid-column: 1 / -1;"><div class="field-label">Folio Fiscal CFDI 4.0 (UUID)</div><div class="field-val">${TripDB.escapeHtml(trip.cfdiUuid)}${trip.cfdiRfcEmisor ? ` · RFC ${TripDB.escapeHtml(trip.cfdiRfcEmisor)}` : ''}</div></div>` : ''}
                         ${trip.notes ? `<div style="grid-column: 1 / -1;"><div class="field-label">Notas</div><div class="field-val">${TripDB.escapeHtml(trip.notes)}</div></div>` : ''}
                     </div>
 

@@ -286,7 +286,19 @@ const ApiClient = {
         });
     },
 
-    // Reports, Budgets, Audit Dossier & Executive Anomalies
+    // Reports, Budgets, Audit Dossier, What-If, Copilot & Executive Anomalies
+    async parseCfdi(xml) {
+        return await this.request('/api/trips/parse-cfdi', { method: 'POST', body: { xml } });
+    },
+    async getWhatIf(params = {}) {
+        const qs = new URLSearchParams(
+            Object.entries(params).filter(([, v]) => v !== '' && v !== undefined && v !== null)
+        ).toString();
+        return await this.request(`/api/reports/what-if${qs ? '?' + qs : ''}`);
+    },
+    async askCopilot(question) {
+        return await this.request('/api/reports/copilot', { method: 'POST', body: { question } });
+    },
     async getAnomalies() {
         return await this.request('/api/reports/anomalies');
     },

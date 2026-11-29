@@ -174,11 +174,18 @@ router.get('/health-metrics', requireAuth, requireAdmin, (_req, res) => {
         SELECT COUNT(*) AS totalTrips,
             SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END) AS approvedCount,
             SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END) AS rejectedCount,
-            SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pendingCount
+            SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pendingCount,
+            SUM(CASE WHEN auto_approved = 1 THEN 1 ELSE 0 END) AS autoApprovedCount,
+            SUM(CASE WHEN trust_lane = 'green' THEN 1 ELSE 0 END) AS greenLaneCount,
+            SUM(CASE WHEN cfdi_verified = 1 AND status != 'rejected' THEN 1 ELSE 0 END) AS cfdiVerifiedCount
         FROM trips
     `).get();
     const totalTrips = Number(countsRow?.totalTrips || 0);
     const rejectedCount = Number(countsRow?.rejectedCount || 0);
+    const activeTrips = Math.max(0, totalTrips - rejectedCount);
+    const autoApprovedCount = Number(countsRow?.autoApprovedCount || 0);
+    const greenLaneCount = Number(countsRow?.greenLaneCount || 0);
+    const cfdiVerifiedCount = Number(countsRow?.cfdiVerifiedCount || 0);
 
     const topRejectionReasons = db.prepare(`
         SELECT COALESCE(NULLIF(TRIM(rejection_reason), ''), 'Sin motivo especificado') AS reason, COUNT(*) AS count
@@ -233,6 +240,13 @@ router.get('/health-metrics', requireAuth, requireAdmin, (_req, res) => {
             possibleDuplicates: Number(dupRow?.dups || 0),
             openFeedbackCount: Number(openFeedbackCount || 0),
             clientErrors7d: Number(clientErrors7d || 0)
+        },
+        touchless: {
+            autoApprovedCount,
+            greenLaneCount,
+            touchlessRatePct: totalTrips > 0 ? Math.round((autoApprovedCount / totalTrips) * 1000) / 10 : 0,
+            cfdiVerifiedCount,
+            deductibilityPct: activeTrips > 0 ? Math.round((cfdiVerifiedCount / activeTrips) * 1000) / 10 : 0
         }
     });
 });

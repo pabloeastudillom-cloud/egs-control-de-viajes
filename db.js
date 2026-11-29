@@ -369,6 +369,22 @@ const TripDB = {
         return 'Aprobado';
     },
 
+    formatTrustBadge(trip) {
+        if (!trip || trip.trustScore === null || trip.trustScore === undefined) return '';
+        const score = Number(trip.trustScore);
+        const lane = trip.trustLane || (score >= 85 ? 'green' : (score >= 60 ? 'amber' : 'red'));
+        const label = lane === 'green' ? 'Carril Verde' : (lane === 'amber' ? 'Revisar' : 'Riesgo');
+        const autoTag = trip.autoApproved ? ' ⚡' : '';
+        return `<span class="trust-pill ${lane}" title="Trust Score ${score}/100 (${label})">${score} · ${label}${autoTag}</span>`;
+    },
+
+    formatCfdiBadge(trip) {
+        if (!trip || !trip.cfdiUuid) return '';
+        return trip.cfdiVerified
+            ? `<span class="cfdi-badge verified" title="CFDI 4.0 verificado · UUID ${this.escapeHtml(trip.cfdiUuid)}">CFDI ✓</span>`
+            : `<span class="cfdi-badge" title="XML adjunto · UUID ${this.escapeHtml(trip.cfdiUuid)}">XML</span>`;
+    },
+
     formatTripType(origin) {
         if (origin === 'entrance') return '<span class="type-pill entrance">↓ Entrada</span>';
         if (origin === 'departure') return '<span class="type-pill departure">↑ Salida</span>';

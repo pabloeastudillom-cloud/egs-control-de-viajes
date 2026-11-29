@@ -157,6 +157,16 @@ const SettingsView = {
                                     <input type="number" min="1" max="20" step="0.1" id="gov-high-mult" class="form-input tabular-nums" value="${Number(gov.policy?.highAmountMultiplier || 1.5)}">
                                 </div>
                             </div>
+                            <div class="greenlane-config-row">
+                                <label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;font-weight:600;cursor:pointer;">
+                                    <input type="checkbox" id="gov-auto-approve" ${gov.policy?.autoApproveEnabled ? 'checked' : ''}>
+                                    <span>⚡ Auto-aprobar Carril Verde (Green Lane)</span>
+                                </label>
+                                <div style="display:flex;align-items:center;gap:8px;">
+                                    <label for="gov-min-score" style="font-size:0.76rem;color:var(--text-muted);">Score mínimo:</label>
+                                    <input type="number" min="70" max="100" id="gov-min-score" class="form-input tabular-nums" style="width:76px;" value="${Number(gov.policy?.autoApproveMinScore || 90)}">
+                                </div>
+                            </div>
                             <div class="btn-group" style="margin-top:14px;">
                                 <button type="submit" class="btn btn-primary btn-sm">Guardar Gobernanza</button>
                             </div>
@@ -305,6 +315,9 @@ const SettingsView = {
                     </div>
 
                     <div class="health-friction-strip">
+                        <span><strong>Touchless (Carril Verde):</strong> ${m.touchless?.touchlessRatePct ?? 0}% (${m.touchless?.autoApprovedCount || 0} auto)</span>
+                        <span><strong>Deducibilidad SAT (CFDI):</strong> ${m.touchless?.deductibilityPct ?? 0}% (${m.touchless?.cfdiVerifiedCount || 0})</span>
+                        <span><strong>Web Vitals:</strong> LCP ${App._vitals?.lcp ? `${App._vitals.lcp}ms` : '—'} · CLS ${App._vitals?.cls ?? 0} · INP ${App._vitals?.inp ? `${App._vitals.inp}ms` : '—'}</span>
                         <span><strong>Motivos de rechazo:</strong> ${topReasons}</span>
                         <span><strong>Reportes abiertos:</strong> ${fr.openFeedbackCount || 0}</span>
                         <span><strong>Errores JS (7d):</strong> ${fr.clientErrors7d || 0}</span>
@@ -508,7 +521,9 @@ const SettingsView = {
         const policy = {
             maxTripsPerDay: Number(document.getElementById('gov-max-day')?.value || 4),
             maxTripsPerWeek: Number(document.getElementById('gov-max-week')?.value || 15),
-            highAmountMultiplier: Number(document.getElementById('gov-high-mult')?.value || 1.5)
+            highAmountMultiplier: Number(document.getElementById('gov-high-mult')?.value || 1.5),
+            autoApproveEnabled: !!document.getElementById('gov-auto-approve')?.checked,
+            autoApproveMinScore: Number(document.getElementById('gov-min-score')?.value || 90)
         };
         try {
             await ApiClient.updateGovernance({ budgets, policy });

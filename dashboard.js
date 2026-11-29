@@ -79,6 +79,9 @@ const Dashboard = {
                     <span class="meta-pill" title="Reembolso máximo por viaje">
                         Reembolso máximo por viaje: <strong>${TripDB.formatCurrency(cap)}</strong>
                     </span>
+                    <button class="btn btn-secondary btn-sm" onclick="App.toggleKeynoteMode()" title="Ocultar nombres y CLABEs al presentar en pantalla">
+                        ${App.isKeynoteMode() ? '👁 Salir Presentación' : '🎥 Modo Presentación'}
+                    </button>
                     <button class="btn btn-secondary btn-sm" onclick="App.navigateTo('reports')">
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                         Reportes
@@ -150,6 +153,9 @@ const Dashboard = {
             <!-- Executive Anomaly Intelligence Center -->
             <div id="dashboard-anomalies-card"></div>
 
+            <!-- Ask EGS — Financial Copilot -->
+            <div id="dashboard-copilot-card"></div>
+
             <!-- CFO Monthly Budget Burn-Rate by Sede -->
             <div id="dashboard-budget-card"></div>
 
@@ -201,7 +207,12 @@ const Dashboard = {
                             <div style="display: flex; align-items: center; gap: 12px; min-width: 220px;">
                                 <div class="worker-mini-avatar">${TripDB.getInitials(t.workerName)}</div>
                                 <div>
-                                    <div style="font-weight: 600; font-size: 0.92rem;">${TripDB.escapeHtml(t.workerName)} <span style="color: var(--text-muted); font-weight: 500; font-size: 0.8rem;">(${TripDB.escapeHtml(t.workerId)})</span></div>
+                                    <div style="font-weight: 600; font-size: 0.92rem;">
+                                        <span class="pii-mask">${TripDB.escapeHtml(t.workerName)}</span>
+                                        <span class="pii-mask" style="color: var(--text-muted); font-weight: 500; font-size: 0.8rem;">(${TripDB.escapeHtml(t.workerId)})</span>
+                                        ${TripDB.formatTrustBadge(t)}
+                                        ${TripDB.formatCfdiBadge(t)}
+                                    </div>
                                     <div style="font-size: 0.78rem; color: var(--text-secondary);">
                                         ${TripDB.formatDateShort(t.date)} · ${TripDB.formatServiceLabel(t.service)} · ${TripDB.escapeHtml(TripDB.formatTripTypePlain(t.origin))} · ${TripDB.escapeHtml(t.destination || '—')}
                                     </div>
@@ -321,8 +332,88 @@ const Dashboard = {
         this.renderChart(activeTrips);
         this.renderWeekdayChart(weekdayStats);
         App.updateBackendIndicator();
+        this.renderCopilotCard();
         this.loadAnomalies();
         this.loadBudgets(currentMonthPrefix);
+    },
+
+    renderCopilotCard() {
+        const host = document.getElementById('dashboard-copilot-card');
+        if (!host) return;
+        if (typeof ApiClient === 'undefined' || !ApiClient.isEnabled()) {
+            host.innerHTML = '';
+            return;
+        }
+        const prompts = [
+            'Resumen ejecutivo del mes',
+            '¿Qué viajes tienen mayor riesgo?',
+            '¿Cuánto ahorramos bajando el tope a $100?',
+            '¿Qué plataforma sale más barata?'
+        ];
+        host.innerHTML = `
+            <div class="card copilot-card animate-in-delay-1" style="margin-bottom:20px;">
+                <div class="card-header" style="margin-bottom:12px;">
+                    <div>
+                        <h2>Ask EGS · Copiloto Financiero</h2>
+                        <div class="card-subtitle">Consulta en español real sobre presupuestos, riesgos, topes y dispersión SPEI</div>
+                    </div>
+                    <span class="meta-pill" id="copilot-engine-pill">✨ Motor Analítico EGS</span>
+                </div>
+                <form onsubmit="Dashboard.handleCopilotSubmit(event)" class="config-row" style="gap:8px;">
+                    <input type="text" id="copilot-question-input" class="form-input" placeholder="Ej. ¿Cuánto ahorramos si bajamos el tope a $100? o ¿Qué viajes tienen riesgo?" maxlength="350">
+                    <button type="submit" class="btn btn-primary btn-sm" id="copilot-ask-btn">Preguntar</button>
+                </form>
+                <div class="copilot-chips">
+                    ${prompts.map(p => `<button type="button" class="quick-chip" onclick="Dashboard.askCopilot('${TripDB.escapeJsAttr(p)}')">${TripDB.escapeHtml(p)}</button>`).join('')}
+                </div>
+                <div id="copilot-answer-area"></div>
+            </div>
+        `;
+    },
+
+    handleCopilotSubmit(e) {
+        e.preventDefault();
+        const q = (document.getElementById('copilot-question-input')?.value || '').trim();
+        if (q.length < 3) {
+            App.showToast('Escribe una pregunta breve para el copiloto.', 'info');
+            return;
+        }
+        this.askCopilot(q);
+    },
+
+    async askCopilot(question) {
+        const input = document.getElementById('copilot-question-input');
+        const area = document.getElementById('copilot-answer-area');
+        const btn = document.getElementById('copilot-ask-btn');
+        const pill = document.getElementById('copilot-engine-pill');
+        if (input) input.value = question;
+        if (btn) btn.disabled = true;
+        if (area) area.innerHTML = '<div class="copilot-answer">Analizando datos financieros en vivo...</div>';
+        try {
+            const res = await ApiClient.askCopilot(question);
+            if (pill && res.engine) {
+                pill.textContent = res.engine.startsWith('gemini') ? `✨ ${res.engine}` : '⚡ Analítica EGS en vivo';
+            }
+            const hlHtml = Array.isArray(res.highlights) && res.highlights.length
+                ? `<div class="copilot-highlights">${res.highlights.map(h => `<div class="copilot-hl"><span>${TripDB.escapeHtml(h.label)}</span><strong>${TripDB.escapeHtml(h.value)}</strong></div>`).join('')}</div>`
+                : '';
+            const citesHtml = Array.isArray(res.citedTrips) && res.citedTrips.length
+                ? `<div class="copilot-cites"><span>Viajes citados:</span>${res.citedTrips.map(t => `<button type="button" class="btn btn-secondary btn-sm" onclick="TripList.showDetail(${Number(t.id)})">#${Number(t.id)} · <span class="pii-mask">${TripDB.escapeHtml(t.workerName)}</span> (${TripDB.formatCurrency(t.price)})</button>`).join('')}</div>`
+                : '';
+            if (area) {
+                area.innerHTML = `
+                    <div class="copilot-answer">
+                        <p>${TripDB.escapeHtml(res.answer || '')}</p>
+                        ${hlHtml}
+                        ${citesHtml}
+                    </div>
+                `;
+            }
+        } catch (err) {
+            if (area) area.innerHTML = `<div class="copilot-answer">${TripDB.escapeHtml(err.message || 'No se pudo consultar el copiloto')}</div>`;
+        } finally {
+            if (btn) btn.disabled = false;
+        }
     },
 
     async loadAnomalies() {
@@ -844,8 +935,8 @@ const Dashboard = {
                 <div class="worker-rank-left">
                     <div class="worker-mini-avatar">${TripDB.getInitials(w.name)}</div>
                     <div style="min-width: 0;">
-                        <div style="font-weight: 600; font-size: 0.9rem; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${TripDB.escapeHtml(w.name)}</div>
-                        <div style="font-size: 0.76rem; color: var(--text-muted);">${TripDB.escapeHtml(w.id)} · ${w.count} viaje${w.count !== 1 ? 's' : ''}</div>
+                        <div class="pii-mask" style="font-weight: 600; font-size: 0.9rem; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${TripDB.escapeHtml(w.name)}</div>
+                        <div class="pii-mask" style="font-size: 0.76rem; color: var(--text-muted);">${TripDB.escapeHtml(w.id)} · ${w.count} viaje${w.count !== 1 ? 's' : ''}</div>
                     </div>
                 </div>
                 <div class="tabular-nums" style="font-weight: 700; color: var(--text-primary); font-size: 0.92rem;">${TripDB.formatCurrency(w.total)}</div>
@@ -888,11 +979,15 @@ const Dashboard = {
                                     <div style="font-size: 0.72rem; color: var(--text-muted);">Subido: ${TripDB.formatUploadDateTime(t.createdAt)}</div>
                                 </td>
                                 <td>
-                                    <div style="font-weight: 600; color: var(--text-primary);">${TripDB.escapeHtml(t.workerName)}</div>
-                                    <div style="font-size: 0.74rem; color: var(--text-muted);">${TripDB.escapeHtml(t.workerId)}</div>
+                                    <div class="pii-mask" style="font-weight: 600; color: var(--text-primary);">${TripDB.escapeHtml(t.workerName)}</div>
+                                    <div class="pii-mask" style="font-size: 0.74rem; color: var(--text-muted);">${TripDB.escapeHtml(t.workerId)}</div>
                                 </td>
                                 <td><span class="badge badge-${t.service}">${TripDB.formatServiceLabel(t.service)}</span></td>
-                                <td>${TripDB.formatStatusBadge(t.status, t)}</td>
+                                <td>
+                                    ${TripDB.formatStatusBadge(t.status, t)}
+                                    ${TripDB.formatTrustBadge(t)}
+                                    ${TripDB.formatCfdiBadge(t)}
+                                </td>
                                 <td>${TripDB.formatPriceWithReimbursement(t.price)}</td>
                                 <td>${TripDB.formatTripType(t.origin)}</td>
                                 <td style="color: var(--text-secondary);">${TripDB.escapeHtml(t.destination || '—')}</td>

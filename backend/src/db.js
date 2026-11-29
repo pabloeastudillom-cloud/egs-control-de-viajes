@@ -256,11 +256,20 @@ try { db.exec('ALTER TABLE trips ADD COLUMN duplicate_of_id INTEGER DEFAULT NULL
 try { db.exec('ALTER TABLE trips ADD COLUMN duplicate_reason TEXT DEFAULT NULL;'); } catch { /* exists */ }
 try { db.exec('ALTER TABLE trips ADD COLUMN ocr_meta TEXT DEFAULT NULL;'); } catch { /* exists */ }
 try { db.exec('ALTER TABLE trips ADD COLUMN policy_flags TEXT DEFAULT NULL;'); } catch { /* exists */ }
+try { db.exec('ALTER TABLE trips ADD COLUMN trust_score INTEGER DEFAULT NULL;'); } catch { /* exists */ }
+try { db.exec('ALTER TABLE trips ADD COLUMN trust_lane TEXT DEFAULT NULL;'); } catch { /* exists */ }
+try { db.exec('ALTER TABLE trips ADD COLUMN trust_signals TEXT DEFAULT NULL;'); } catch { /* exists */ }
+try { db.exec('ALTER TABLE trips ADD COLUMN auto_approved INTEGER NOT NULL DEFAULT 0;'); } catch { /* exists */ }
+try { db.exec('ALTER TABLE trips ADD COLUMN cfdi_uuid TEXT DEFAULT NULL;'); } catch { /* exists */ }
+try { db.exec('ALTER TABLE trips ADD COLUMN cfdi_rfc_emisor TEXT DEFAULT NULL;'); } catch { /* exists */ }
+try { db.exec('ALTER TABLE trips ADD COLUMN cfdi_total REAL DEFAULT NULL;'); } catch { /* exists */ }
+try { db.exec('ALTER TABLE trips ADD COLUMN cfdi_verified INTEGER NOT NULL DEFAULT 0;'); } catch { /* exists */ }
 
 try { db.exec('CREATE INDEX IF NOT EXISTS idx_trips_sha256 ON trips(receipt_sha256);'); } catch { /* exists */ }
 try { db.exec('CREATE INDEX IF NOT EXISTS idx_trips_dhash ON trips(receipt_dhash);'); } catch { /* exists */ }
 try { db.exec('CREATE INDEX IF NOT EXISTS idx_trips_fingerprint ON trips(receipt_fingerprint);'); } catch { /* exists */ }
 try { db.exec('CREATE INDEX IF NOT EXISTS idx_trips_folio ON trips(receipt_folio);'); } catch { /* exists */ }
+try { db.exec('CREATE INDEX IF NOT EXISTS idx_trips_cfdi_uuid ON trips(cfdi_uuid);'); } catch { /* exists */ }
 
 function bumpUserTokenVersion(userId) {
     if (!userId) return 1;
@@ -329,6 +338,14 @@ function formatTripRow(row) {
         duplicateReason: row.duplicate_reason || null,
         policyFlags: row.policy_flags ? (() => { try { return JSON.parse(row.policy_flags); } catch { return []; } })() : [],
         ocrMeta: row.ocr_meta ? (() => { try { return JSON.parse(row.ocr_meta); } catch { return null; } })() : null,
+        trustScore: row.trust_score !== null && row.trust_score !== undefined ? Number(row.trust_score) : null,
+        trustLane: row.trust_lane || null,
+        trustSignals: row.trust_signals ? (() => { try { return JSON.parse(row.trust_signals); } catch { return []; } })() : [],
+        autoApproved: !!row.auto_approved,
+        cfdiUuid: row.cfdi_uuid || null,
+        cfdiRfcEmisor: row.cfdi_rfc_emisor || null,
+        cfdiTotal: row.cfdi_total !== null && row.cfdi_total !== undefined ? Number(row.cfdi_total) : null,
+        cfdiVerified: !!row.cfdi_verified,
         createdAt: row.created_at
     };
 }

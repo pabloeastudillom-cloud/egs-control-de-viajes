@@ -5,6 +5,7 @@ const TripForm = {
     receiptDhash: null,
     receiptFolio: null,
     ocrMeta: null,
+    cfdiXml: null,
     duplicateBlocked: false,
 
     async render(editId) {
@@ -13,6 +14,7 @@ const TripForm = {
         this.receiptDhash = null;
         this.receiptFolio = null;
         this.ocrMeta = null;
+        this.cfdiXml = null;
         this.duplicateBlocked = false;
         const container = document.getElementById('page-add-trip');
         let trip = null;
@@ -137,6 +139,15 @@ const TripForm = {
                                     </div>
                                 ` : ''}
                             </div>
+                        </div>
+
+                        <div class="form-group full-width">
+                            <label class="form-label" for="trip-cfdi-input">Factura XML CFDI 4.0 (Opcional · Validación SAT)</label>
+                            <div class="config-row" style="align-items:center;">
+                                <input class="form-input" type="file" id="trip-cfdi-input" accept=".xml,text/xml,application/xml" onchange="TripForm.handleCfdiSelect(event)">
+                                <button type="button" class="btn btn-secondary btn-sm" id="cfdi-clear-btn" style="display:none;" onclick="TripForm.clearCfdi()">Quitar XML</button>
+                            </div>
+                            <div id="admin-cfdi-status" style="margin-top:6px;"></div>
                         </div>
                     </div>
 
@@ -397,12 +408,69 @@ const TripForm = {
         this.updateSubmitState();
     },
 
+    async handleCfdiSelect(event) {
+        const file = event.target?.files?.[0];
+        const statusEl = document.getElementById('admin-cfdi-status');
+        const clearBtn = document.getElementById('cfdi-clear-btn');
+        if (!file) { this.clearCfdi(); return; }
+        try {
+            const xml = await file.text();
+            if (ApiClient.isEnabled()) {
+                const parsed = await ApiClient.parseCfdi(xml);
+                if (parsed.duplicateTripId) {
+                    this.cfdiXml = null;
+                    if (statusEl) statusEl.innerHTML = `<div class="scan-status-banner blocked">🚫 ${TripDB.escapeHtml(parsed.duplicateReason || 'UUID duplicado')}</div>`;
+                    if (clearBtn) clearBtn.style.display = '';
+                    return;
+                }
+                this.cfdiXml = xml;
+                const priceEl = document.getElementById('trip-price');
+                if (priceEl && !priceEl.value && parsed.total > 0) {
+                    priceEl.value = Number(parsed.total).toFixed(2);
+                    this.updateReimbursementPreview();
+                }
+                const dateEl = document.getElementById('trip-date');
+                if (dateEl && parsed.fecha && /^\d{4}-\d{2}-\d{2}$/.test(parsed.fecha)) {
+                    dateEl.value = parsed.fecha;
+                }
+                if (statusEl) {
+                    statusEl.innerHTML = `<div class="scan-status-banner ok">✓ CFDI 4.0 válido · UUID <code>${TripDB.escapeHtml(parsed.uuid)}</code> · ${TripDB.formatCurrency(parsed.total)}${parsed.rfcEmisor ? ` · RFC ${TripDB.escapeHtml(parsed.rfcEmisor)}` : ''}</div>`;
+                }
+                if (clearBtn) clearBtn.style.display = '';
+                this.updateSubmitState();
+            } else {
+                this.cfdiXml = xml;
+                if (statusEl) statusEl.innerHTML = '<div class="scan-status-banner ok">✓ XML adjunto localmente</div>';
+                if (clearBtn) clearBtn.style.display = '';
+            }
+        } catch (err) {
+            this.cfdiXml = null;
+            if (statusEl) statusEl.innerHTML = `<div class="scan-status-banner warn">⚠ ${TripDB.escapeHtml(err.message || 'XML CFDI inválido')}</div>`;
+            if (clearBtn) clearBtn.style.display = '';
+        }
+    },
+
+    clearCfdi() {
+        this.cfdiXml = null;
+        const inp = document.getElementById('trip-cfdi-input');
+        if (inp) inp.value = '';
+        const statusEl = document.getElementById('admin-cfdi-status');
+        if (statusEl) statusEl.innerHTML = '';
+        const clearBtn = document.getElementById('cfdi-clear-btn');
+        if (clearBtn) clearBtn.style.display = 'none';
+    },
+
     removeScreenshot() {
         this.screenshotData = null;
         this.receiptDhash = null;
         this.receiptFolio = null;
         this.ocrMeta = null;
+        this.cfdiXml = null;
         this.duplicateBlocked = false;
+        const cfdiEl = document.getElementById('admin-cfdi-status');
+        if (cfdiEl) cfdiEl.innerHTML = '';
+        const cfdiBtn = document.getElementById('cfdi-clear-btn');
+        if (cfdiBtn) cfdiBtn.style.display = 'none';
         const banner = document.getElementById('admin-scan-banner');
         if (banner) banner.innerHTML = '';
         document.getElementById('screenshot-preview').innerHTML = '';
@@ -432,6 +500,7 @@ const TripForm = {
             receiptDhash: this.receiptDhash,
             receiptFolio: this.receiptFolio,
             ocrMeta: this.ocrMeta,
+            cfdiXml: this.cfdiXml,
             forceDuplicate: !!document.getElementById('admin-force-dup')?.checked
         };
 
@@ -468,7 +537,12 @@ const TripForm = {
         this.receiptDhash = null;
         this.receiptFolio = null;
         this.ocrMeta = null;
+        this.cfdiXml = null;
         this.duplicateBlocked = false;
+        const cfdiEl = document.getElementById('admin-cfdi-status');
+        if (cfdiEl) cfdiEl.innerHTML = '';
+        const cfdiBtn = document.getElementById('cfdi-clear-btn');
+        if (cfdiBtn) cfdiBtn.style.display = 'none';
         const scanBanner = document.getElementById('admin-scan-banner');
         if (scanBanner) scanBanner.innerHTML = '';
         document.getElementById('screenshot-preview').innerHTML = '';

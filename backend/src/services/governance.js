@@ -1,13 +1,15 @@
-const { db, getSetting, setSetting, getReimbursementCap, getLocations, isMonthClosed } = require('../db');
+const { db, getSetting, setSetting, getReimbursementCap, getLocations, isMonthClosed, decryptClabe } = require('../db');
 
 // ============================================================================
-// GOBERNANZA FINANCIERA: presupuestos por sede + motor de políticas + expediente
+// GOBERNANZA FINANCIERA: presupuestos por sede + políticas + Green Lane + What-If
 // ============================================================================
 const DEFAULT_BUDGETS = { Hermosillo: 15000, Chihuahua: 10000, Mexicali: 10000 };
 const DEFAULT_POLICY = {
-    maxTripsPerDay: 4,        // viajes por colaborador por día
-    maxTripsPerWeek: 15,      // viajes por colaborador por semana (lun-dom)
-    highAmountMultiplier: 1.5 // monto > tope * N => bandera "monto atípico"
+    maxTripsPerDay: 4,         // viajes por colaborador por día
+    maxTripsPerWeek: 15,       // viajes por colaborador por semana (lun-dom)
+    highAmountMultiplier: 1.5, // monto > tope * N => bandera "monto atípico"
+    autoApproveEnabled: false, // Carril Verde automático cuando el Trust Score califica
+    autoApproveMinScore: 90    // puntaje mínimo (70-100) para auto-aprobación
 };
 
 function readJson(key, fallback) {
@@ -48,7 +50,9 @@ function getPolicy() {
     return {
         maxTripsPerDay: num(s.maxTripsPerDay, DEFAULT_POLICY.maxTripsPerDay, 1, 50),
         maxTripsPerWeek: num(s.maxTripsPerWeek, DEFAULT_POLICY.maxTripsPerWeek, 1, 200),
-        highAmountMultiplier: num(s.highAmountMultiplier, DEFAULT_POLICY.highAmountMultiplier, 1, 20)
+        highAmountMultiplier: num(s.highAmountMultiplier, DEFAULT_POLICY.highAmountMultiplier, 1, 20),
+        autoApproveEnabled: Boolean(s.autoApproveEnabled ?? DEFAULT_POLICY.autoApproveEnabled),
+        autoApproveMinScore: Math.round(num(s.autoApproveMinScore, DEFAULT_POLICY.autoApproveMinScore, 70, 100))
     };
 }
 
@@ -57,11 +61,14 @@ function setPolicy(input) {
     const next = {
         maxTripsPerDay: Number(input?.maxTripsPerDay ?? cur.maxTripsPerDay),
         maxTripsPerWeek: Number(input?.maxTripsPerWeek ?? cur.maxTripsPerWeek),
-        highAmountMultiplier: Number(input?.highAmountMultiplier ?? cur.highAmountMultiplier)
+        highAmountMultiplier: Number(input?.highAmountMultiplier ?? cur.highAmountMultiplier),
+        autoApproveEnabled: input?.autoApproveEnabled !== undefined ? Boolean(input.autoApproveEnabled) : cur.autoApproveEnabled,
+        autoApproveMinScore: Math.round(Number(input?.autoApproveMinScore ?? cur.autoApproveMinScore))
     };
     if (!(next.maxTripsPerDay >= 1 && next.maxTripsPerDay <= 50)) throw new Error('Máximo de viajes por día debe estar entre 1 y 50');
     if (!(next.maxTripsPerWeek >= 1 && next.maxTripsPerWeek <= 200)) throw new Error('Máximo de viajes por semana debe estar entre 1 y 200');
     if (!(next.highAmountMultiplier >= 1 && next.highAmountMultiplier <= 20)) throw new Error('El multiplicador de monto atípico debe estar entre 1 y 20');
+    if (!(next.autoApproveMinScore >= 70 && next.autoApproveMinScore <= 100)) throw new Error('El score mínimo de Carril Verde debe estar entre 70 y 100');
     setSetting('policy', JSON.stringify(next));
 }
 
@@ -185,8 +192,166 @@ function buildAuditDossier(month) {
     };
 }
 
+/**
+ * Calcula Trust Score (0-100) y carril (green/amber/red) + elegibilidad Green Lane.
+ */
+function computeTrustScore({ workerId, date, price, hasScreenshot = true, duplicateOfId = null, policyFlags = [], cfdiVerified = false }) {
+    const cap = getReimbursementCap();
+    const policy = getPolicy();
+    let score = 100;
+    const signals = [];
+
+    if (duplicateOfId) {
+        score -= 40;
+        signals.push({ code: 'duplicate', delta: -40, label: `Posible duplicado del viaje #${duplicateOfId}` });
+    }
+    for (const f of (policyFlags || [])) {
+        if (f.code === 'max_trips_day') {
+            score -= 25;
+            signals.push({ code: 'max_trips_day', delta: -25, label: f.message || 'Excede viajes diarios' });
+        } else if (f.code === 'max_trips_week') {
+            score -= 20;
+            signals.push({ code: 'max_trips_week', delta: -20, label: f.message || 'Excede viajes semanales' });
+        } else if (f.code === 'high_amount') {
+            score -= 20;
+            signals.push({ code: 'high_amount', delta: -20, label: f.message || 'Monto atípico' });
+        }
+    }
+    if (!hasScreenshot) {
+        score -= 30;
+        signals.push({ code: 'no_receipt', delta: -30, label: 'Sin evidencia adjunta' });
+    }
+    if (date && /^\d{4}-\d{2}-\d{2}$/.test(String(date))) {
+        const d = new Date(`${date}T12:00:00Z`);
+        const dow = d.getUTCDay();
+        if (dow === 0 || dow === 6) {
+            score -= 15;
+            signals.push({ code: 'weekend', delta: -15, label: 'Viaje en fin de semana' });
+        }
+    }
+    if (cap > 0 && Number(price) > cap) {
+        score -= 10;
+        signals.push({ code: 'over_cap', delta: -10, label: `Supera tope de $${cap}` });
+    }
+    const workerRow = workerId
+        ? db.prepare('SELECT clabe FROM users WHERE UPPER(worker_id) = UPPER(?)').get(String(workerId).trim())
+        : null;
+    const clabeOk = workerRow && /^\d{18}$/.test(String(decryptClabe(workerRow.clabe) || '').trim());
+    if (!clabeOk) {
+        score -= 5;
+        signals.push({ code: 'no_clabe', delta: -5, label: 'Sin CLABE SPEI validada' });
+    }
+    if (cfdiVerified) {
+        score += 5;
+        signals.push({ code: 'cfdi_verified', delta: 5, label: 'Factura CFDI 4.0 verificada' });
+    }
+
+    score = Math.max(0, Math.min(100, Math.round(score)));
+    const hasFlags = (policyFlags || []).length > 0;
+    const lane = (score >= 85 && !duplicateOfId && !hasFlags && hasScreenshot)
+        ? 'green'
+        : ((score >= 60 && !duplicateOfId) ? 'amber' : 'red');
+
+    const eligibleForAutoApprove = Boolean(policy.autoApproveEnabled && lane === 'green' && score >= policy.autoApproveMinScore);
+    return { score, lane, signals, eligibleForAutoApprove };
+}
+
+/**
+ * Simulador CFO "What-If" sobre histórico real de viajes no rechazados.
+ */
+function simulateWhatIf({ cap, maxTripsPerWeek = 0, excludeWeekends = false } = {}) {
+    const currentCap = getReimbursementCap();
+    const simCap = cap !== undefined && cap !== null && cap !== '' && Number.isFinite(Number(cap)) && Number(cap) >= 0
+        ? Math.round(Number(cap) * 100) / 100
+        : currentCap;
+    const weekCapCount = Number.isFinite(Number(maxTripsPerWeek)) && Number(maxTripsPerWeek) > 0
+        ? Math.round(Number(maxTripsPerWeek))
+        : 0;
+    const dropWeekends = Boolean(excludeWeekends);
+
+    const rows = db.prepare(`
+        SELECT id, worker_id, date, price, reimbursed_amount, destination
+        FROM trips
+        WHERE status != 'rejected'
+        ORDER BY date ASC, id ASC
+    `).all();
+
+    let currentTotal = 0;
+    let simulatedTotal = 0;
+    let impactedTrips = 0;
+    const weekCounter = new Map();
+    const sedeMap = new Map();
+
+    for (const r of rows) {
+        const curReimb = Number(r.reimbursed_amount || 0);
+        currentTotal += curReimb;
+
+        let simReimb = simCap > 0 ? Math.min(Number(r.price || 0), simCap) : Number(r.price || 0);
+        if (dropWeekends && r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date)) {
+            const dow = new Date(`${r.date}T12:00:00Z`).getUTCDay();
+            if (dow === 0 || dow === 6) simReimb = 0;
+        }
+        if (weekCapCount > 0 && simReimb > 0 && r.date) {
+            const wk = weekBounds(r.date).start;
+            const k = `${String(r.worker_id).toUpperCase()}|${wk}`;
+            const seen = (weekCounter.get(k) || 0) + 1;
+            weekCounter.set(k, seen);
+            if (seen > weekCapCount) simReimb = 0;
+        }
+
+        if (Math.abs(simReimb - curReimb) >= 0.01) impactedTrips += 1;
+        simulatedTotal += simReimb;
+
+        const loc = r.destination || 'Otra';
+        const s = sedeMap.get(loc) || { location: loc, currentTotal: 0, simulatedTotal: 0, trips: 0 };
+        s.currentTotal += curReimb;
+        s.simulatedTotal += simReimb;
+        s.trips += 1;
+        sedeMap.set(loc, s);
+    }
+
+    currentTotal = Math.round(currentTotal * 100) / 100;
+    simulatedTotal = Math.round(simulatedTotal * 100) / 100;
+    const savings = Math.round((currentTotal - simulatedTotal) * 100) / 100;
+    const savingsPct = currentTotal > 0 ? Math.round((savings / currentTotal) * 1000) / 10 : 0;
+
+    let spanDays = 30;
+    if (rows.length >= 2) {
+        const tMin = Date.parse(`${rows[0].date}T12:00:00Z`);
+        const tMax = Date.parse(`${rows[rows.length - 1].date}T12:00:00Z`);
+        if (Number.isFinite(tMin) && Number.isFinite(tMax) && tMax > tMin) {
+            spanDays = Math.max(30, Math.round((tMax - tMin) / 86400000) + 1);
+        }
+    }
+    const annualizedSavings = Math.round((savings / spanDays) * 365 * 100) / 100;
+
+    const bySede = [...sedeMap.values()].map(s => ({
+        location: s.location,
+        trips: s.trips,
+        currentTotal: Math.round(s.currentTotal * 100) / 100,
+        simulatedTotal: Math.round(s.simulatedTotal * 100) / 100,
+        savings: Math.round((s.currentTotal - s.simulatedTotal) * 100) / 100
+    })).sort((a, b) => Math.abs(b.savings) - Math.abs(a.savings));
+
+    return {
+        currentCap,
+        simulatedCap: simCap,
+        maxTripsPerWeek: weekCapCount,
+        excludeWeekends: dropWeekends,
+        totalTrips: rows.length,
+        impactedTrips,
+        currentTotal,
+        simulatedTotal,
+        savings,
+        savingsPct,
+        annualizedSavings,
+        bySede
+    };
+}
+
 module.exports = {
     DEFAULT_BUDGETS, DEFAULT_POLICY,
     getBudgets, setBudgets, getPolicy, setPolicy,
-    evaluatePolicy, budgetStatus, buildAuditDossier
+    evaluatePolicy, budgetStatus, buildAuditDossier,
+    computeTrustScore, simulateWhatIf
 };

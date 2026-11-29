@@ -55,9 +55,12 @@ const App = {
     _lastUnreadCount: 0,
     _syncInterval: null,
     _errorCount: 0,
+    _vitals: { lcp: null, cls: 0, inp: null },
 
     async init() {
         ThemeManager.apply(ThemeManager.getTheme());
+        this.applyKeynoteMode();
+        this.initWebVitals();
         this.setupModal();
         this.initErrorTelemetry();
 
@@ -105,6 +108,71 @@ const App = {
             const reason = ev.reason;
             report(reason?.message || String(reason || 'Unhandled rejection'), reason?.stack || '', 'unhandledrejection');
         });
+    },
+
+    initWebVitals() {
+        if (this._vitalsReady || typeof PerformanceObserver === 'undefined') return;
+        this._vitalsReady = true;
+        try {
+            const lcpObs = new PerformanceObserver((list) => {
+                const entries = list.getEntries();
+                const last = entries[entries.length - 1];
+                if (last) this._vitals.lcp = Math.round(last.startTime);
+            });
+            lcpObs.observe({ type: 'largest-contentful-paint', buffered: true });
+        } catch { /* unsupported */ }
+        try {
+            const clsObs = new PerformanceObserver((list) => {
+                for (const entry of list.getEntries()) {
+                    if (!entry.hadRecentInput) {
+                        this._vitals.cls = Math.round((this._vitals.cls + Number(entry.value || 0)) * 1000) / 1000;
+                    }
+                }
+            });
+            clsObs.observe({ type: 'layout-shift', buffered: true });
+        } catch { /* unsupported */ }
+        try {
+            const inpObs = new PerformanceObserver((list) => {
+                for (const entry of list.getEntries()) {
+                    if (entry.duration && (this._vitals.inp === null || entry.duration > this._vitals.inp)) {
+                        this._vitals.inp = Math.round(entry.duration);
+                    }
+                }
+            });
+            inpObs.observe({ type: 'event', durationThreshold: 16, buffered: true });
+        } catch { /* unsupported */ }
+    },
+
+    isKeynoteMode() {
+        return sessionStorage.getItem('egs_keynote_mode') === '1';
+    },
+
+    toggleKeynoteMode() {
+        const next = !this.isKeynoteMode();
+        sessionStorage.setItem('egs_keynote_mode', next ? '1' : '0');
+        this.applyKeynoteMode();
+        if (this.currentPage === 'dashboard' && typeof Dashboard !== 'undefined') Dashboard.render();
+        this.showToast(next ? 'Modo Presentación activo (datos personales ocultos)' : 'Modo Presentación desactivado', 'info');
+    },
+
+    applyKeynoteMode() {
+        const on = this.isKeynoteMode();
+        document.body.classList.toggle('keynote-privacy', on);
+        let banner = document.getElementById('keynote-banner');
+        if (on) {
+            if (!banner) {
+                banner = document.createElement('div');
+                banner.id = 'keynote-banner';
+                banner.className = 'keynote-banner';
+                banner.innerHTML = `
+                    <span><strong>Modo Presentación activo</strong> · Nombres y CLABEs protegidos para proyección</span>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="App.toggleKeynoteMode()">Salir</button>
+                `;
+                document.body.appendChild(banner);
+            }
+        } else if (banner) {
+            banner.remove();
+        }
     },
 
     async triggerOfflineSync(showBannerToast = false) {
@@ -242,7 +310,6 @@ const App = {
     logout() {
         this.stopNotifications();
         this.stopAdminStream();
-        this.closeCommandPalette();
         Session.clear();
         document.getElementById('sidebar-admin').style.display = 'none';
         document.getElementById('sidebar-worker').style.display = 'none';
@@ -417,19 +484,8 @@ const App = {
         });
         document.getElementById('image-viewer-overlay').addEventListener('click', () => this.closeImageViewer());
         document.getElementById('image-viewer-close').addEventListener('click', () => this.closeImageViewer());
-        document.getElementById('cmdk-overlay')?.addEventListener('click', (e) => {
-            if (e.target === e.currentTarget) this.closeCommandPalette();
-        });
         document.addEventListener('keydown', (e) => {
-            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-                if (Session.isLoggedIn()) {
-                    e.preventDefault();
-                    this.openCommandPalette();
-                }
-                return;
-            }
             if (e.key === 'Escape') {
-                this.closeCommandPalette();
                 this.closeImageViewer();
                 this.closeModal();
                 return;
@@ -559,144 +615,18 @@ const App = {
             { page: 'dashboard', label: 'Resumen', icon: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>' },
             { page: 'add-trip', label: 'Registrar', icon: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/>' },
             { page: 'trips', label: 'Historial', icon: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>' },
-            { page: 'reports', label: 'Reportes', icon: '<path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/>' },
-            { action: 'cmdk', label: 'Buscar', icon: '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>' }
+            { page: 'reports', label: 'Reportes', icon: '<path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/>' }
         ] : [
             { page: 'worker-add-trip', label: 'Registrar', icon: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/>' },
             { page: 'worker-dashboard', label: 'Resumen', icon: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/>' },
             { page: 'worker-trips', label: 'Mis Viajes', icon: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>' },
             { page: 'worker-notifications', label: 'Avisos', badge: 'dock-notif-badge', icon: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>' }
         ];
-        dock.innerHTML = items.map(it => it.action === 'cmdk'
-            ? `<button type="button" class="dock-item" onclick="App.openCommandPalette()"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${it.icon}</svg><span>${it.label}</span></button>`
-            : `<button type="button" class="dock-item ${this.currentPage === it.page ? 'active' : ''}" data-page="${it.page}" onclick="App.navigateTo('${it.page}')"><span class="dock-icon-wrap"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${it.icon}</svg>${it.badge ? `<span class="dock-badge" id="${it.badge}" style="display:none;">0</span>` : ''}</span><span>${it.label}</span></button>`
-        ).join('');
+        dock.innerHTML = items.map(it => `<button type="button" class="dock-item ${this.currentPage === it.page ? 'active' : ''}" data-page="${it.page}" onclick="App.navigateTo('${it.page}')"><span class="dock-icon-wrap"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${it.icon}</svg>${it.badge ? `<span class="dock-badge" id="${it.badge}" style="display:none;">0</span>` : ''}</span><span>${it.label}</span></button>`).join('');
         dock.style.display = '';
         if (Session.isWorker() && this._lastUnreadCount > 0) {
             this.updateNotificationBadge(this._lastUnreadCount);
         }
-    },
-
-    // ===== GLOBAL COMMAND PALETTE (Ctrl+K / Cmd+K) =====
-    _cmdkItems: [],
-    _cmdkFiltered: [],
-    _cmdkSelected: 0,
-
-    async openCommandPalette() {
-        const overlay = document.getElementById('cmdk-overlay');
-        if (!overlay) return;
-        overlay.classList.add('active');
-        const input = document.getElementById('cmdk-input');
-        if (input) { input.value = ''; input.focus(); }
-
-        const isAdmin = Session.isAdmin();
-        const items = isAdmin ? [
-            { group: 'Navegación', label: 'Dashboard Ejecutivo', hint: 'Resumen semanal, anomalías y presupuestos', run: () => this.navigateTo('dashboard') },
-            { group: 'Navegación', label: 'Historial de Viajes', hint: 'Aprobar, rechazar, filtrar duplicados', run: () => this.navigateTo('trips') },
-            { group: 'Navegación', label: 'Reportes y Nómina', hint: 'Layout SPEI, Excel, cierre de mes, expediente', run: () => this.navigateTo('reports') },
-            { group: 'Navegación', label: 'Directorio de Trabajadores', hint: 'Perfiles y CLABE SPEI', run: () => this.navigateTo('profiles') },
-            { group: 'Navegación', label: 'Ajustes y Gobernanza', hint: '2FA TOTP, presupuestos, reglas, métricas HEART', run: () => this.navigateTo('settings') },
-            { group: 'Acción rápida', label: 'Registrar Nuevo Viaje', hint: 'Abrir formulario de captura', run: () => this.navigateTo('add-trip') },
-            { group: 'Acción rápida', label: 'Abrir Layout Bancario SPEI', hint: 'Dispersión semanal consolidada', run: async () => { await this.navigateTo('reports'); Reports.exportSpeiLayout(); } },
-            { group: 'Acción rápida', label: 'Generar Expediente de Auditoría (PDF)', hint: 'Resumen mensual contable', run: async () => { await this.navigateTo('reports'); Reports.openAuditDossier(); } },
-            { group: 'Acción rápida', label: 'Alternar Tema (Oscuro / Claro)', hint: 'Midnight Sapphire / Alabaster', run: () => ThemeManager.toggle() },
-            { group: 'Acción rápida', label: 'Reportar problema o sugerencia', hint: 'Enviar al buzón de soporte', run: () => this.openFeedbackModal() }
-        ] : [
-            { group: 'Navegación', label: 'Registrar Viaje (Express)', hint: 'Subir captura Uber, DiDi o inDrive', run: () => this.navigateTo('worker-add-trip') },
-            { group: 'Navegación', label: 'Mi Resumen, CLABE y Contraseña', hint: 'Reembolso semanal y seguridad', run: () => this.navigateTo('worker-dashboard') },
-            { group: 'Navegación', label: 'Mis Viajes', hint: 'Historial y estado de pagos', run: () => this.navigateTo('worker-trips') },
-            { group: 'Navegación', label: 'Avisos y Notificaciones', hint: 'Actualizaciones en tiempo real', run: () => this.navigateTo('worker-notifications') },
-            { group: 'Acción rápida', label: 'Alternar Tema (Oscuro / Claro)', hint: 'Cambiar apariencia', run: () => ThemeManager.toggle() },
-            { group: 'Acción rápida', label: 'Reportar problema', hint: 'Contactar soporte EGS', run: () => this.openFeedbackModal() }
-        ];
-
-        this._cmdkItems = items;
-        this.filterCommandPalette('');
-
-        // Hydrate live workers & trips asynchronously so Ctrl+K opens in 0ms
-        try {
-            if (isAdmin) {
-                const [workers, trips] = await Promise.all([WorkerDB.getAllWorkers(), TripDB.getAllTrips()]);
-                workers.forEach(w => items.push({
-                    group: 'Colaboradores',
-                    label: `${w.name} (${w.workerId})`,
-                    hint: w.clabeBank ? `CLABE ${w.clabeBank}` : 'Sin CLABE',
-                    run: async () => { await this.navigateTo('profiles'); Profiles.showWorkerDetail(w.workerId); }
-                }));
-                trips.slice(0, 30).forEach(t => items.push({
-                    group: 'Viajes recientes',
-                    label: `Viaje #${t.id} · ${t.workerName} · ${TripDB.formatCurrency(t.price)}`,
-                    hint: `${TripDB.formatServiceLabel(t.service)} · ${TripDB.formatDateShort(t.date)} · ${TripDB.formatStatusLabel(t.status)}`,
-                    run: () => TripList.showDetail(t.id)
-                }));
-            } else {
-                const w = Session.getWorker();
-                const trips = w ? await TripDB.getTripsByWorker(w.workerId) : [];
-                trips.slice(0, 20).forEach(t => items.push({
-                    group: 'Mis viajes',
-                    label: `Viaje #${t.id} · ${TripDB.formatServiceLabel(t.service)} · ${TripDB.formatCurrency(t.price)}`,
-                    hint: `${TripDB.formatDateShort(t.date)} · ${TripDB.formatStatusLabel(t.status)}`,
-                    run: () => TripList.showDetail(t.id)
-                }));
-            }
-            if (overlay.classList.contains('active')) {
-                this.filterCommandPalette(document.getElementById('cmdk-input')?.value || '');
-            }
-        } catch {}
-    },
-
-    closeCommandPalette() {
-        document.getElementById('cmdk-overlay')?.classList.remove('active');
-    },
-
-    filterCommandPalette(query) {
-        const q = String(query || '').trim().toLowerCase();
-        this._cmdkFiltered = (q
-            ? this._cmdkItems.filter(it => it.label.toLowerCase().includes(q) || (it.hint || '').toLowerCase().includes(q) || it.group.toLowerCase().includes(q))
-            : this._cmdkItems
-        ).slice(0, 14);
-        this._cmdkSelected = 0;
-        this.renderCommandPaletteList();
-    },
-
-    renderCommandPaletteList() {
-        const list = document.getElementById('cmdk-list');
-        if (!list) return;
-        if (!this._cmdkFiltered.length) {
-            list.innerHTML = '<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:0.86rem;">Sin resultados para tu búsqueda</div>';
-            return;
-        }
-        list.innerHTML = this._cmdkFiltered.map((it, i) => `
-            <button type="button" class="cmdk-item ${i === this._cmdkSelected ? 'active' : ''}" onclick="App.execCommandItem(${i})">
-                <div style="text-align:left;min-width:0;">
-                    <div class="cmdk-item-title">${TripDB.escapeHtml(it.label)}</div>
-                    <div class="cmdk-item-hint">${TripDB.escapeHtml(it.hint || '')}</div>
-                </div>
-                <span class="cmdk-group-tag">${TripDB.escapeHtml(it.group)}</span>
-            </button>
-        `).join('');
-    },
-
-    onCmdkKeydown(e) {
-        if (!this._cmdkFiltered.length) return;
-        if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            this._cmdkSelected = (this._cmdkSelected + 1) % this._cmdkFiltered.length;
-            this.renderCommandPaletteList();
-        } else if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            this._cmdkSelected = (this._cmdkSelected - 1 + this._cmdkFiltered.length) % this._cmdkFiltered.length;
-            this.renderCommandPaletteList();
-        } else if (e.key === 'Enter') {
-            e.preventDefault();
-            this.execCommandItem(this._cmdkSelected);
-        }
-    },
-
-    execCommandItem(idx) {
-        const item = this._cmdkFiltered[idx];
-        this.closeCommandPalette();
-        if (item && typeof item.run === 'function') item.run();
     },
 
     confirmModal({ title = 'Confirmar acción', message = '', confirmText = 'Confirmar', cancelText = 'Cancelar', danger = false, onConfirm }) {

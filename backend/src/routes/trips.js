@@ -16,7 +16,8 @@ const {
 } = require('../services/receipt-intel');
 
 const { signUploadUrl } = require('../services/upload-sign');
-const { evaluatePolicy, budgetStatus } = require('../services/governance');
+const { evaluatePolicy, budgetStatus, computeTrustScore } = require('../services/governance');
+const { parseCfdiXml, findDuplicateCfdi } = require('../services/cfdi');
 
 const router = express.Router();
 const VALID_SERVICES = ['uber', 'didi', 'indrive', 'otro'];
@@ -194,6 +195,21 @@ router.post('/bulk-approve', requireAuth, requireAdmin, (req, res) => {
     });
 });
 
+// POST /api/trips/parse-cfdi — Valida un XML CFDI 4.0 y detecta UUID duplicado
+router.post('/parse-cfdi', requireAuth, (req, res) => {
+    const xml = typeof req.body?.xml === 'string' ? req.body.xml : '';
+    const parsed = parseCfdiXml(xml);
+    if (!parsed.valid) {
+        return res.status(400).json({ error: parsed.error || 'XML CFDI inválido' });
+    }
+    const dup = findDuplicateCfdi(db, parsed.uuid);
+    res.json({
+        ...parsed,
+        duplicateTripId: dup ? Number(dup.id) : null,
+        duplicateReason: dup ? `El UUID ${parsed.uuid} ya está vinculado al Viaje #${dup.id} (${dup.worker_name})` : null
+    });
+});
+
 // POST /api/trips/analyze-receipt — Hybrid AI/OCR Auto-Fill + 3-Layer Anti-Duplicate Scan
 router.post('/analyze-receipt', requireAuth, async (req, res) => {
     const body = req.body || {};
@@ -360,14 +376,35 @@ router.post('/', requireAuth, optionalScreenshotUpload, (req, res) => {
         return res.status(400).json({ error: 'Debes subir la captura de pantalla del recibo para enviar el viaje' });
     }
 
+    // Validación opcional de Factura Fiscal CFDI 4.0 XML
+    let cfdiUuid = null;
+    let cfdiRfcEmisor = null;
+    let cfdiTotal = null;
+    let cfdiVerified = 0;
+    if (typeof body.cfdiXml === 'string' && body.cfdiXml.trim()) {
+        const parsedCfdi = parseCfdiXml(body.cfdiXml);
+        if (!parsedCfdi.valid) {
+            if (req.file && fs.existsSync(req.file.path)) { try { fs.unlinkSync(req.file.path); } catch { /* ignore */ } }
+            return res.status(400).json({ error: parsedCfdi.error || 'XML CFDI inválido' });
+        }
+        const dupCfdi = findDuplicateCfdi(db, parsedCfdi.uuid);
+        if (dupCfdi) {
+            if (req.file && fs.existsSync(req.file.path)) { try { fs.unlinkSync(req.file.path); } catch { /* ignore */ } }
+            return res.status(409).json({
+                error: `Factura CFDI repetida: el UUID ${parsedCfdi.uuid} ya está registrado en el Viaje #${dupCfdi.id}.`,
+                code: 'DUPLICATE_CFDI',
+                duplicateTripId: Number(dupCfdi.id)
+            });
+        }
+        cfdiUuid = parsedCfdi.uuid;
+        cfdiRfcEmisor = parsedCfdi.rfcEmisor || '';
+        cfdiTotal = parsedCfdi.total;
+        cfdiVerified = Math.abs(parsedCfdi.total - price) <= 2 ? 1 : 0;
+    }
+
     const cap = getReimbursementCap();
     const reimbursed = cap > 0 ? Math.min(price, cap) : price;
-    const status = isAdmin && ['pending', 'approved', 'rejected'].includes(body.status)
-        ? body.status
-        : (isAdmin ? 'approved' : 'pending');
     const now = new Date().toISOString();
-    const reviewedBy = status === 'pending' ? null : req.user.name;
-    const reviewedAt = status === 'pending' ? null : now;
     const duplicateOfId = dupCheck.isDuplicate ? dupCheck.match.id : null;
     const duplicateReason = dupCheck.isDuplicate ? dupCheck.match.reason : null;
     const ocrMetaJson = body.ocrMeta && typeof body.ocrMeta === 'object'
@@ -376,6 +413,31 @@ router.post('/', requireAuth, optionalScreenshotUpload, (req, res) => {
 
     const policyFlags = evaluatePolicy({ workerId, date, price });
     const policyFlagsJson = policyFlags.length ? JSON.stringify(policyFlags) : null;
+    const trust = computeTrustScore({
+        workerId,
+        date,
+        price,
+        hasScreenshot: !!screenshotUrl,
+        duplicateOfId,
+        policyFlags,
+        cfdiVerified: !!cfdiVerified
+    });
+    const trustSignalsJson = JSON.stringify(trust.signals || []);
+
+    let status = isAdmin && ['pending', 'approved', 'rejected'].includes(body.status)
+        ? body.status
+        : (isAdmin ? 'approved' : 'pending');
+    let autoApproved = 0;
+    let reviewedBy = status === 'pending' ? null : req.user.name;
+    let reviewedAt = status === 'pending' ? null : now;
+
+    if (!isAdmin && trust.eligibleForAutoApprove) {
+        status = 'approved';
+        autoApproved = 1;
+        reviewedBy = 'EGS Green Lane (IA)';
+        reviewedAt = now;
+    }
+
     const budgetMonth = date.slice(0, 7);
     const budgetBefore = /^\d{4}-\d{2}$/.test(budgetMonth) ? budgetStatus(budgetMonth) : null;
 
@@ -384,13 +446,17 @@ router.post('/', requireAuth, optionalScreenshotUpload, (req, res) => {
             worker_id, worker_name, date, service, price, reimbursed_amount, cap_applied,
             origin, destination, notes, screenshot_url, status, reviewed_by, reviewed_at, created_at,
             receipt_sha256, receipt_dhash, receipt_folio, receipt_fingerprint,
-            duplicate_of_id, duplicate_reason, ocr_meta, policy_flags
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            duplicate_of_id, duplicate_reason, ocr_meta, policy_flags,
+            trust_score, trust_lane, trust_signals, auto_approved,
+            cfdi_uuid, cfdi_rfc_emisor, cfdi_total, cfdi_verified
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
         workerId, workerName, date, service, price, reimbursed, cap,
         origin, destination, notes, screenshotUrl, status, reviewedBy, reviewedAt, now,
         receiptSha256, receiptDhash, receiptFolio, receiptFingerprint,
-        duplicateOfId, duplicateReason, ocrMetaJson, policyFlagsJson
+        duplicateOfId, duplicateReason, ocrMetaJson, policyFlagsJson,
+        trust.score, trust.lane, trustSignalsJson, autoApproved,
+        cfdiUuid, cfdiRfcEmisor, cfdiTotal, cfdiVerified
     );
 
     // Alerta de presupuesto: cruce de 80% / 100% de la sede
@@ -405,11 +471,19 @@ router.post('/', requireAuth, optionalScreenshotUpload, (req, res) => {
     }
 
     const created = db.prepare('SELECT * FROM trips WHERE id = ?').get(Number(result.lastInsertRowid));
-    logAudit(req, 'trip.create', {
+    logAudit(req, autoApproved ? 'trip.auto_approve' : 'trip.create', {
         entityId: created.id,
-        detail: `${workerName} (${workerId}) · ${serviceLabel(service)} · ${money(price)} · ${date} · ${destination}${duplicateOfId ? ` · ⚠ POSIBLE DUPLICADO DE #${duplicateOfId}` : ''}`
+        detail: `${workerName} (${workerId}) · ${serviceLabel(service)} · ${money(price)} · ${date} · ${destination} · Trust ${trust.score}/100 (${trust.lane})${autoApproved ? ' · ⚡ CARRÍL VERDE AUTO-APROBADO' : ''}${duplicateOfId ? ` · ⚠ POSIBLE DUPLICADO DE #${duplicateOfId}` : ''}`
     });
     const formatted = formatTripRow(created);
+    if (autoApproved) {
+        notifyWorker(workerId, {
+            tripId: formatted.id,
+            type: 'approved',
+            title: 'Viaje auto-aprobado (Carril Verde)',
+            message: `Tu viaje de ${serviceLabel(service)} (${fmtDate(date)}) por ${money(reimbursed)} pasó con Trust Score ${trust.score}/100 y quedó aprobado al instante.`
+        });
+    }
     if (!isAdmin) {
         emitAdminEvent({
             kind: 'trip_created',
@@ -423,7 +497,10 @@ router.post('/', requireAuth, optionalScreenshotUpload, (req, res) => {
                 destination: formatted.destination,
                 date: formatted.date,
                 duplicateOfId: formatted.duplicateOfId,
-                duplicateReason: formatted.duplicateReason
+                duplicateReason: formatted.duplicateReason,
+                trustScore: formatted.trustScore,
+                trustLane: formatted.trustLane,
+                autoApproved: formatted.autoApproved
             }
         });
     }

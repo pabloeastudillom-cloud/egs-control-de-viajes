@@ -1,7 +1,8 @@
 const express = require('express');
 const { db, getReimbursementCap, decryptClabe } = require('../db');
 const { requireAuth, requireAdmin } = require('../middleware/auth');
-const { budgetStatus, buildAuditDossier } = require('../services/governance');
+const { budgetStatus, buildAuditDossier, simulateWhatIf } = require('../services/governance');
+const { answerExecutiveQuestion } = require('../services/copilot');
 
 const router = express.Router();
 
@@ -220,6 +221,27 @@ router.get('/budget', requireAuth, requireAdmin, (req, res) => {
 // GET /api/reports/audit-dossier?month=YYYY-MM — Expediente mensual de auditoría
 router.get('/audit-dossier', requireAuth, requireAdmin, (req, res) => {
     res.json(buildAuditDossier(validMonth(req.query.month)));
+});
+
+// GET /api/reports/what-if — Simulador CFO de topes y políticas
+router.get('/what-if', requireAuth, requireAdmin, (req, res) => {
+    const cap = req.query.cap !== undefined ? Number(req.query.cap) : undefined;
+    if (cap !== undefined && (!Number.isFinite(cap) || cap < 0 || cap > 50000)) {
+        return res.status(400).json({ error: 'Tope simulado inválido' });
+    }
+    const maxTripsPerWeek = req.query.maxTripsPerWeek !== undefined ? Number(req.query.maxTripsPerWeek) : 0;
+    const excludeWeekends = req.query.excludeWeekends === 'true' || req.query.excludeWeekends === '1';
+    res.json(simulateWhatIf({ cap, maxTripsPerWeek, excludeWeekends }));
+});
+
+// POST /api/reports/copilot — Copiloto Ejecutivo "Ask EGS"
+router.post('/copilot', requireAuth, requireAdmin, async (req, res) => {
+    const question = String(req.body?.question || '').trim().slice(0, 400);
+    if (question.length < 3) {
+        return res.status(400).json({ error: 'Escribe una pregunta de al menos 3 caracteres.' });
+    }
+    const result = await answerExecutiveQuestion(question);
+    res.json(result);
 });
 
 module.exports = router;

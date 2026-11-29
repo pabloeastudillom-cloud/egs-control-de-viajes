@@ -17,7 +17,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="index.css?v=37">
+    <link rel="stylesheet" href="index.css?v=39">
     <script>
         // Prevent theme flash before paint
         (function() {
@@ -65,10 +65,6 @@
                     <span class="logo-sub">Panel Administrativo</span>
                 </div>
             </div>
-            <button type="button" class="cmdk-trigger" onclick="App.openCommandPalette()" title="Búsqueda rápida (Ctrl+K)">
-                <span>Buscar rápido...</span>
-                <kbd class="cmdk-kbd">Ctrl K</kbd>
-            </button>
         </div>
 
         <div class="sidebar-nav-scroll">
@@ -145,10 +141,6 @@
                     <span class="logo-sub" id="worker-sidebar-id">Colaborador EGS</span>
                 </div>
             </div>
-            <button type="button" class="cmdk-trigger" onclick="App.openCommandPalette()" title="Búsqueda rápida (Ctrl+K)">
-                <span>Ir a...</span>
-                <kbd class="cmdk-kbd">Ctrl K</kbd>
-            </button>
         </div>
 
         <div class="sidebar-nav-scroll">
@@ -241,18 +233,6 @@
     </div>
     <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-    <!-- Command Palette (Ctrl+K / Cmd+K) -->
-    <div class="cmdk-overlay" id="cmdk-overlay" role="dialog" aria-modal="true" aria-label="Paleta de comandos">
-        <div class="cmdk-modal">
-            <div class="cmdk-input-wrap">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                <input type="text" id="cmdk-input" class="cmdk-input" placeholder="Buscar colaborador, viaje, reporte o acción..." oninput="App.filterCommandPalette(this.value)" onkeydown="App.onCmdkKeydown(event)" autocomplete="off">
-                <kbd class="cmdk-kbd">Esc</kbd>
-            </div>
-            <div class="cmdk-list" id="cmdk-list"></div>
-        </div>
-    </div>
-
     <!-- Mobile Web Bottom Navigation Dock -->
     <nav class="mobile-bottom-dock" id="mobile-bottom-dock" aria-label="Navegación rápida" style="display: none;"></nav>
 
@@ -261,19 +241,19 @@
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
     <script src="https://unpkg.com/dexie@3/dist/dexie.js"></script>
-    <script src="api-client.js?v=37"></script>
-    <script src="db.js?v=37"></script>
-    <script src="google-sheets-api.js?v=37"></script>
-    <script src="login.js?v=37"></script>
-    <script src="dashboard.js?v=37"></script>
-    <script src="trip-form.js?v=37"></script>
-    <script src="trip-list.js?v=37"></script>
-    <script src="reports.js?v=37"></script>
-    <script src="profiles.js?v=37"></script>
-    <script src="worker-view.js?v=37"></script>
-    <script src="settings.js?v=37"></script>
-    <script src="demo-data.js?v=37"></script>
-    <script src="app.js?v=37"></script>
+    <script src="api-client.js?v=39"></script>
+    <script src="db.js?v=39"></script>
+    <script src="google-sheets-api.js?v=39"></script>
+    <script src="login.js?v=39"></script>
+    <script src="dashboard.js?v=39"></script>
+    <script src="trip-form.js?v=39"></script>
+    <script src="trip-list.js?v=39"></script>
+    <script src="reports.js?v=39"></script>
+    <script src="profiles.js?v=39"></script>
+    <script src="worker-view.js?v=39"></script>
+    <script src="settings.js?v=39"></script>
+    <script src="demo-data.js?v=39"></script>
+    <script src="app.js?v=39"></script>
     <!-- PWA Service Worker -->
     <script>
         if ('serviceWorker' in navigator) {

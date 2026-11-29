@@ -145,6 +145,36 @@ async function login(identifier, password) {
         assert(denied.status === 403, 'colaborador no debe acceder al expediente');
         ok(`Expediente mensual: ${d.totals.trips} viajes, ${d.flagged.length} marcados; acceso solo admin`);
 
+        // ---- v39: Green Lane (Trust Score) + CFDI 4.0 + What-If + Ask EGS Copilot ----
+        await call('/api/settings/governance', { method: 'PUT', token: A, body: { policy: { ...origGov.policy, autoApproveEnabled: true, autoApproveMinScore: 90 } } });
+        const glClean = await mkTrip(worker.token, { date: '2026-04-06', price: 85 }); // lunes limpio
+        assert(glClean.trustLane === 'green' && glClean.trustScore >= 90 && glClean.autoApproved === true && glClean.status === 'approved', `Carril Verde debe auto-aprobar viaje limpio (score=${glClean.trustScore}, lane=${glClean.trustLane}, status=${glClean.status})`);
+        const glWknd = await mkTrip(worker.token, { date: '2026-04-04', price: 85 }); // sábado
+        assert(glWknd.status === 'pending' && glWknd.autoApproved === false && glWknd.trustScore < 90, 'Viaje en fin de semana no debe auto-aprobarse');
+        await call('/api/settings/governance', { method: 'PUT', token: A, body: { policy: origGov.policy } });
+        ok(`Carril Verde (Trust Score): limpio ${glClean.trustScore}/100 auto-aprobado · fin de semana ${glWknd.trustScore}/100 en revisión`);
+
+        const sampleUuid = crypto.randomUUID().toUpperCase();
+        const sampleXml = `<?xml version="1.0" encoding="utf-8"?><cfdi:Comprobante Version="4.0" Fecha="2026-04-07T09:15:00" SubTotal="73.28" Total="85.00" Moneda="MXN"><cfdi:Emisor Rfc="UBE131015ABC" Nombre="UBER MEXICO"/><cfdi:Receptor Rfc="EGS010101XYZ" Nombre="EGS SA DE CV"/><cfdi:Impuestos TotalImpuestosTrasladados="11.72"/><cfdi:Complemento><tfd:TimbreFiscalDigital UUID="${sampleUuid}"/></cfdi:Complemento></cfdi:Comprobante>`;
+        const cfdiParse = await call('/api/trips/parse-cfdi', { method: 'POST', token: worker.token, body: { xml: sampleXml } });
+        assert(cfdiParse.status === 200 && cfdiParse.data.uuid === sampleUuid && cfdiParse.data.total === 85, 'parse-cfdi debe extraer UUID y total');
+        const cfdiTrip = await mkTrip(worker.token, { date: '2026-04-07', price: 85, cfdiXml: sampleXml });
+        assert(cfdiTrip.cfdiVerified === true && cfdiTrip.cfdiUuid === sampleUuid, 'viaje con CFDI válido debe marcarse cfdiVerified=true');
+        const dupCfdi = await call('/api/trips', {
+            method: 'POST', token: worker.token,
+            body: { service: 'uber', origin: 'entrance', destination: 'Hermosillo', date: '2026-04-08', price: 85, screenshot: uniquePng(), receiptDhash: randDhash(), cfdiXml: sampleXml }
+        });
+        assert(dupCfdi.status === 409 && dupCfdi.data.code === 'DUPLICATE_CFDI', `UUID CFDI repetido debe dar 409 (dio ${dupCfdi.status})`);
+        ok('Validador CFDI 4.0 XML: UUID extraído, verificación fiscal y bloqueo 409 por UUID duplicado');
+
+        const wi = await call('/api/reports/what-if?cap=80&excludeWeekends=true', { token: A });
+        assert(wi.status === 200 && wi.data.simulatedCap === 80 && wi.data.savings >= 0 && Array.isArray(wi.data.bySede), 'What-If CFO debe proyectar ahorro');
+        const cop = await call('/api/reports/copilot', { method: 'POST', token: A, body: { question: '¿Cuánto ahorramos bajando el tope a $90?' } });
+        assert(cop.status === 200 && typeof cop.data.answer === 'string' && cop.data.answer.length > 20, 'Copiloto Ask EGS debe responder en español');
+        const copDenied = await call('/api/reports/copilot', { method: 'POST', token: worker.token, body: { question: 'Resumen' } });
+        assert(copDenied.status === 403, 'colaborador no debe acceder al copiloto ejecutivo');
+        ok('Simulador CFO What-If + Copiloto Ask EGS (solo admin) verificados');
+
         // ---- Activos estáticos + gzip (backpressure) + 304 + HEAD ----
         const baseUrl = new URL(BASE);
         const webRoot = path.resolve(__dirname, '..', '..');
@@ -169,10 +199,10 @@ async function login(identifier, password) {
         const compressibleAssets = [
             ['/', 'index.html'],
             ['/sw.js', 'sw.js'],
-            ['/index.css?v=37', 'index.css'],
-            ['/app.js?v=37', 'app.js'],
-            ['/dashboard.js?v=37', 'dashboard.js'],
-            ['/reports.js?v=37', 'reports.js']
+            ['/index.css?v=39', 'index.css'],
+            ['/app.js?v=39', 'app.js'],
+            ['/dashboard.js?v=39', 'dashboard.js'],
+            ['/reports.js?v=39', 'reports.js']
         ];
         let rootEtag = null;
         for (const [reqPath, diskRel] of compressibleAssets) {
