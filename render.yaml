@@ -28,10 +28,11 @@ services:
         value: "1234"
       - key: APP_TIMEZONE
         value: America/Hermosillo
-      - key: GEMINI_API_KEY
-        sync: false
       - key: GEMINI_MODEL
         value: gemini-2.5-flash
+      # Opcional para OCR con IA en la nube (también puede configurarse desde Ajustes en el panel Admin):
+      # - key: GEMINI_API_KEY
+      #   sync: false
     # Nota: El plan Free usa almacenamiento efímero (los datos de SQLite y fotos subidas se reinician en cada redeploy).
     # Cuando pases a producción real (~$7 USD/mes en plan Starter):
     # 1) Cambia `plan: free` por `plan: starter` arriba y cambia `DEFAULT_ADMIN_PIN`.
