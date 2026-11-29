@@ -145,7 +145,7 @@ async function login(identifier, password) {
         assert(denied.status === 403, 'colaborador no debe acceder al expediente');
         ok(`Expediente mensual: ${d.totals.trips} viajes, ${d.flagged.length} marcados; acceso solo admin`);
 
-        // ---- v39: Green Lane (Trust Score) + CFDI 4.0 + What-If + Ask EGS Copilot ----
+        // ---- v39: Green Lane (Trust Score) + CFDI 4.0 + What-If ----
         await call('/api/settings/governance', { method: 'PUT', token: A, body: { policy: { ...origGov.policy, autoApproveEnabled: true, autoApproveMinScore: 90 } } });
         const glClean = await mkTrip(worker.token, { date: '2026-04-06', price: 85 }); // lunes limpio
         assert(glClean.trustLane === 'green' && glClean.trustScore >= 90 && glClean.autoApproved === true && glClean.status === 'approved', `Carril Verde debe auto-aprobar viaje limpio (score=${glClean.trustScore}, lane=${glClean.trustLane}, status=${glClean.status})`);
@@ -169,11 +169,7 @@ async function login(identifier, password) {
 
         const wi = await call('/api/reports/what-if?cap=80&excludeWeekends=true', { token: A });
         assert(wi.status === 200 && wi.data.simulatedCap === 80 && wi.data.savings >= 0 && Array.isArray(wi.data.bySede), 'What-If CFO debe proyectar ahorro');
-        const cop = await call('/api/reports/copilot', { method: 'POST', token: A, body: { question: '¿Cuánto ahorramos bajando el tope a $90?' } });
-        assert(cop.status === 200 && typeof cop.data.answer === 'string' && cop.data.answer.length > 20, 'Copiloto Ask EGS debe responder en español');
-        const copDenied = await call('/api/reports/copilot', { method: 'POST', token: worker.token, body: { question: 'Resumen' } });
-        assert(copDenied.status === 403, 'colaborador no debe acceder al copiloto ejecutivo');
-        ok('Simulador CFO What-If + Copiloto Ask EGS (solo admin) verificados');
+        ok('Simulador CFO What-If verificado');
 
         // ---- Activos estáticos + gzip (backpressure) + 304 + HEAD ----
         const baseUrl = new URL(BASE);
@@ -199,10 +195,10 @@ async function login(identifier, password) {
         const compressibleAssets = [
             ['/', 'index.html'],
             ['/sw.js', 'sw.js'],
-            ['/index.css?v=39', 'index.css'],
-            ['/app.js?v=39', 'app.js'],
-            ['/dashboard.js?v=39', 'dashboard.js'],
-            ['/reports.js?v=39', 'reports.js']
+            ['/index.css?v=40', 'index.css'],
+            ['/app.js?v=40', 'app.js'],
+            ['/dashboard.js?v=40', 'dashboard.js'],
+            ['/reports.js?v=40', 'reports.js']
         ];
         let rootEtag = null;
         for (const [reqPath, diskRel] of compressibleAssets) {

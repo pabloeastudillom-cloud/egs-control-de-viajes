@@ -2638,7 +2638,7 @@ button.anomaly-tile:hover {
 }
 
 /* ================================================================
-   v39 TIER-S GOOGLE KEYNOTE: TRUST SCORE, COPILOT, WHAT-IF, CFDI, PII PRIVACY
+   v39 TIER-S GOOGLE KEYNOTE: TRUST SCORE, WHAT-IF, CFDI, PII PRIVACY
    ================================================================ */
 .trust-pill {
     display: inline-flex;
@@ -2696,50 +2696,6 @@ button.anomaly-tile:hover {
     border-radius: var(--radius-sm);
     background: var(--bg-primary);
     border: 1px solid var(--border);
-}
-
-.copilot-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 10px;
-}
-.copilot-answer {
-    margin-top: 14px;
-    padding: 14px 16px;
-    border-radius: var(--radius-md);
-    background: var(--bg-primary);
-    border: 1px solid var(--accent-border, var(--border-strong));
-    font-size: 0.88rem;
-    line-height: 1.55;
-    color: var(--text-primary);
-}
-.copilot-answer p { margin: 0 0 10px 0; }
-.copilot-highlights {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-    gap: 8px;
-    margin-top: 8px;
-}
-.copilot-hl {
-    padding: 8px 10px;
-    border-radius: var(--radius-sm);
-    background: var(--bg-secondary);
-    border: 1px solid var(--border);
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-}
-.copilot-hl span { font-size: 0.72rem; color: var(--text-muted); }
-.copilot-hl strong { font-size: 0.88rem; color: var(--text-primary); }
-.copilot-cites {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 10px;
-    font-size: 0.78rem;
-    color: var(--text-muted);
 }
 
 .whatif-grid {

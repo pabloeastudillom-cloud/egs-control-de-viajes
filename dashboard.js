@@ -153,9 +153,6 @@ const Dashboard = {
             <!-- Executive Anomaly Intelligence Center -->
             <div id="dashboard-anomalies-card"></div>
 
-            <!-- Ask EGS — Financial Copilot -->
-            <div id="dashboard-copilot-card"></div>
-
             <!-- CFO Monthly Budget Burn-Rate by Sede -->
             <div id="dashboard-budget-card"></div>
 
@@ -332,88 +329,8 @@ const Dashboard = {
         this.renderChart(activeTrips);
         this.renderWeekdayChart(weekdayStats);
         App.updateBackendIndicator();
-        this.renderCopilotCard();
         this.loadAnomalies();
         this.loadBudgets(currentMonthPrefix);
-    },
-
-    renderCopilotCard() {
-        const host = document.getElementById('dashboard-copilot-card');
-        if (!host) return;
-        if (typeof ApiClient === 'undefined' || !ApiClient.isEnabled()) {
-            host.innerHTML = '';
-            return;
-        }
-        const prompts = [
-            'Resumen ejecutivo del mes',
-            '¿Qué viajes tienen mayor riesgo?',
-            '¿Cuánto ahorramos bajando el tope a $100?',
-            '¿Qué plataforma sale más barata?'
-        ];
-        host.innerHTML = `
-            <div class="card copilot-card animate-in-delay-1" style="margin-bottom:20px;">
-                <div class="card-header" style="margin-bottom:12px;">
-                    <div>
-                        <h2>Ask EGS · Copiloto Financiero</h2>
-                        <div class="card-subtitle">Consulta en español real sobre presupuestos, riesgos, topes y dispersión SPEI</div>
-                    </div>
-                    <span class="meta-pill" id="copilot-engine-pill">✨ Motor Analítico EGS</span>
-                </div>
-                <form onsubmit="Dashboard.handleCopilotSubmit(event)" class="config-row" style="gap:8px;">
-                    <input type="text" id="copilot-question-input" class="form-input" placeholder="Ej. ¿Cuánto ahorramos si bajamos el tope a $100? o ¿Qué viajes tienen riesgo?" maxlength="350">
-                    <button type="submit" class="btn btn-primary btn-sm" id="copilot-ask-btn">Preguntar</button>
-                </form>
-                <div class="copilot-chips">
-                    ${prompts.map(p => `<button type="button" class="quick-chip" onclick="Dashboard.askCopilot('${TripDB.escapeJsAttr(p)}')">${TripDB.escapeHtml(p)}</button>`).join('')}
-                </div>
-                <div id="copilot-answer-area"></div>
-            </div>
-        `;
-    },
-
-    handleCopilotSubmit(e) {
-        e.preventDefault();
-        const q = (document.getElementById('copilot-question-input')?.value || '').trim();
-        if (q.length < 3) {
-            App.showToast('Escribe una pregunta breve para el copiloto.', 'info');
-            return;
-        }
-        this.askCopilot(q);
-    },
-
-    async askCopilot(question) {
-        const input = document.getElementById('copilot-question-input');
-        const area = document.getElementById('copilot-answer-area');
-        const btn = document.getElementById('copilot-ask-btn');
-        const pill = document.getElementById('copilot-engine-pill');
-        if (input) input.value = question;
-        if (btn) btn.disabled = true;
-        if (area) area.innerHTML = '<div class="copilot-answer">Analizando datos financieros en vivo...</div>';
-        try {
-            const res = await ApiClient.askCopilot(question);
-            if (pill && res.engine) {
-                pill.textContent = res.engine.startsWith('gemini') ? `✨ ${res.engine}` : '⚡ Analítica EGS en vivo';
-            }
-            const hlHtml = Array.isArray(res.highlights) && res.highlights.length
-                ? `<div class="copilot-highlights">${res.highlights.map(h => `<div class="copilot-hl"><span>${TripDB.escapeHtml(h.label)}</span><strong>${TripDB.escapeHtml(h.value)}</strong></div>`).join('')}</div>`
-                : '';
-            const citesHtml = Array.isArray(res.citedTrips) && res.citedTrips.length
-                ? `<div class="copilot-cites"><span>Viajes citados:</span>${res.citedTrips.map(t => `<button type="button" class="btn btn-secondary btn-sm" onclick="TripList.showDetail(${Number(t.id)})">#${Number(t.id)} · <span class="pii-mask">${TripDB.escapeHtml(t.workerName)}</span> (${TripDB.formatCurrency(t.price)})</button>`).join('')}</div>`
-                : '';
-            if (area) {
-                area.innerHTML = `
-                    <div class="copilot-answer">
-                        <p>${TripDB.escapeHtml(res.answer || '')}</p>
-                        ${hlHtml}
-                        ${citesHtml}
-                    </div>
-                `;
-            }
-        } catch (err) {
-            if (area) area.innerHTML = `<div class="copilot-answer">${TripDB.escapeHtml(err.message || 'No se pudo consultar el copiloto')}</div>`;
-        } finally {
-            if (btn) btn.disabled = false;
-        }
     },
 
     async loadAnomalies() {
