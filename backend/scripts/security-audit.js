@@ -18,6 +18,13 @@ function randDhash() {
     let h = crypto.randomBytes(8).toString('hex');
     return h === '0000000000000000' ? 'a5a5a5a5a5a5a5a5' : h;
 }
+function uniqueCfdiXml(price = 85, date = '2026-04-06') {
+    const uuid = crypto.randomUUID().toUpperCase();
+    const total = Number(price || 85).toFixed(2);
+    const sub = (Number(price || 85) / 1.16).toFixed(2);
+    const iva = (Number(total) - Number(sub)).toFixed(2);
+    return `<?xml version="1.0" encoding="utf-8"?><cfdi:Comprobante Version="4.0" Fecha="${date}T09:15:00" SubTotal="${sub}" Total="${total}" Moneda="MXN"><cfdi:Emisor Rfc="UBE131015ABC" Nombre="UBER MEXICO"/><cfdi:Receptor Rfc="EGS010101XYZ" Nombre="EGS SA DE CV"/><cfdi:Impuestos TotalImpuestosTrasladados="${iva}"/><cfdi:Complemento><tfd:TimbreFiscalDigital UUID="${uuid}"/></cfdi:Complemento></cfdi:Comprobante>`;
+}
 async function call(path, { method = 'GET', token, body, headers = {} } = {}) {
     const h = { ...headers };
     if (token) h.Authorization = `Bearer ${token}`;
@@ -40,10 +47,19 @@ async function login(identifier, password) {
     const worker = await login('EMP-001', 'pass123');
     const worker2 = await login('EMP-002', 'pass123');
     const created = [];
-    const mkTrip = async (token, extra) => {
+    const mkTrip = async (token, extra = {}) => {
+        const { cfdiXml, ...rest } = extra;
         const r = await call('/api/trips', {
             method: 'POST', token,
-            body: { service: 'uber', origin: 'entrance', destination: 'Hermosillo', screenshot: uniquePng(), receiptDhash: randDhash(), ...extra }
+            body: {
+                service: 'uber',
+                origin: 'entrance',
+                destination: 'Hermosillo',
+                screenshot: uniquePng(),
+                receiptDhash: randDhash(),
+                cfdiXml: cfdiXml !== undefined ? cfdiXml : uniqueCfdiXml(extra.price || 85, extra.date || '2026-04-06'),
+                ...rest
+            }
         });
         assert(r.status === 201, `crear viaje (${r.status}: ${JSON.stringify(r.data)})`);
         created.push(r.data.trip.id);
@@ -164,8 +180,13 @@ async function login(identifier, password) {
             method: 'POST', token: worker.token,
             body: { service: 'uber', origin: 'entrance', destination: 'Hermosillo', date: '2026-04-08', price: 85, screenshot: uniquePng(), receiptDhash: randDhash(), cfdiXml: sampleXml }
         });
+        const noCfdi = await call('/api/trips', {
+            method: 'POST', token: worker.token,
+            body: { service: 'uber', origin: 'entrance', destination: 'Hermosillo', date: '2026-04-08', price: 85, screenshot: uniquePng(), receiptDhash: randDhash() }
+        });
+        assert(noCfdi.status === 400, `viaje sin factura XML debe rechazarse con 400 (dio ${noCfdi.status})`);
         assert(dupCfdi.status === 409 && dupCfdi.data.code === 'DUPLICATE_CFDI', `UUID CFDI repetido debe dar 409 (dio ${dupCfdi.status})`);
-        ok('Validador CFDI 4.0 XML: UUID extraído, verificación fiscal y bloqueo 409 por UUID duplicado');
+        ok('Validador CFDI 4.0 XML: obligatorio (400 sin XML), UUID extraído y bloqueo 409 por UUID duplicado');
 
         const wi = await call('/api/reports/what-if?cap=80&excludeWeekends=true', { token: A });
         assert(wi.status === 200 && wi.data.simulatedCap === 80 && wi.data.savings >= 0 && Array.isArray(wi.data.bySede), 'What-If CFO debe proyectar ahorro');
@@ -195,10 +216,10 @@ async function login(identifier, password) {
         const compressibleAssets = [
             ['/', 'index.html'],
             ['/sw.js', 'sw.js'],
-            ['/index.css?v=41', 'index.css'],
-            ['/app.js?v=41', 'app.js'],
-            ['/dashboard.js?v=41', 'dashboard.js'],
-            ['/reports.js?v=41', 'reports.js']
+            ['/index.css?v=42', 'index.css'],
+            ['/app.js?v=42', 'app.js'],
+            ['/dashboard.js?v=42', 'dashboard.js'],
+            ['/reports.js?v=42', 'reports.js']
         ];
         let rootEtag = null;
         for (const [reqPath, diskRel] of compressibleAssets) {

@@ -241,9 +241,9 @@ function computeTrustScore({ workerId, date, price, hasScreenshot = true, duplic
         score -= 5;
         signals.push({ code: 'no_clabe', delta: -5, label: 'Sin CLABE SPEI validada' });
     }
-    if (cfdiVerified) {
-        score += 5;
-        signals.push({ code: 'cfdi_verified', delta: 5, label: 'Factura CFDI 4.0 verificada' });
+    if (!cfdiVerified) {
+        score -= 15;
+        signals.push({ code: 'cfdi_mismatch', delta: -15, label: 'El total del XML CFDI difiere del costo capturado' });
     }
 
     score = Math.max(0, Math.min(100, Math.round(score)));

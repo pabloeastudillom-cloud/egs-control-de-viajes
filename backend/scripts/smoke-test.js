@@ -1,5 +1,14 @@
 // End-to-end API smoke test for EGS Control de Viajes Backend
+const crypto = require('crypto');
 const BASE = process.env.API_URL || 'http://127.0.0.1:4000';
+
+function uniqueCfdiXml(price = 100, date = '2026-10-15') {
+    const uuid = crypto.randomUUID().toUpperCase();
+    const total = Number(price || 100).toFixed(2);
+    const sub = (Number(price || 100) / 1.16).toFixed(2);
+    const iva = (Number(total) - Number(sub)).toFixed(2);
+    return `<?xml version="1.0" encoding="utf-8"?><cfdi:Comprobante Version="4.0" Fecha="${date}T09:00:00" SubTotal="${sub}" Total="${total}" Moneda="MXN"><cfdi:Emisor Rfc="UBE131015ABC" Nombre="UBER MEXICO"/><cfdi:Receptor Rfc="EGS010101XYZ" Nombre="EGS SA DE CV"/><cfdi:Impuestos TotalImpuestosTrasladados="${iva}"/><cfdi:Complemento><tfd:TimbreFiscalDigital UUID="${uuid}"/></cfdi:Complemento></cfdi:Comprobante>`;
+}
 
 async function req(path, opts = {}) {
     const res = await fetch(`${BASE}${path}`, opts);
@@ -110,7 +119,8 @@ function listenFirstSseEvent(url, eventName, timeoutMs = 4000) {
             origin: 'entrance',
             destination: 'Mexicali',
             notes: 'Smoke test automatico',
-            screenshot: samplePng
+            screenshot: samplePng,
+            cfdiXml: uniqueCfdiXml(165, testDate1)
         })
     });
     const officeEv = await adminSse.promise;
@@ -221,7 +231,8 @@ function listenFirstSseEvent(url, eventName, timeoutMs = 4000) {
             notes: 'Smoke test inDrive',
             screenshot: samplePng2,
             receiptDhash: 'a1b2c3d4e5f60718',
-            receiptFolio: 'IND-987654'
+            receiptFolio: 'IND-987654',
+            cfdiXml: uniqueCfdiXml(135.5, testDate1)
         })
     });
 
@@ -231,7 +242,7 @@ function listenFirstSseEvent(url, eventName, timeoutMs = 4000) {
         headers: workerHdr,
         body: JSON.stringify({
             date: testDate2, service: 'uber', price: 99, origin: 'departure', destination: 'Hermosillo',
-            screenshot: samplePng2, receiptDhash: '1122334455667788'
+            screenshot: samplePng2, receiptDhash: '1122334455667788', cfdiXml: uniqueCfdiXml(99, testDate2)
         })
     });
     if (dupSha.status !== 409 || dupSha.data.duplicate?.layer !== 'sha256') {
@@ -244,7 +255,7 @@ function listenFirstSseEvent(url, eventName, timeoutMs = 4000) {
         headers: workerHdr,
         body: JSON.stringify({
             date: testDate2, service: 'indrive', price: 135.5, origin: 'entrance', destination: 'Hermosillo',
-            screenshot: samplePng3, receiptDhash: 'a1b2c3d4e5f60719'
+            screenshot: samplePng3, receiptDhash: 'a1b2c3d4e5f60719', cfdiXml: uniqueCfdiXml(135.5, testDate2)
         })
     });
     if (dupDhash.status !== 409 || dupDhash.data.duplicate?.layer !== 'dhash') {
@@ -257,7 +268,7 @@ function listenFirstSseEvent(url, eventName, timeoutMs = 4000) {
         headers: workerHdr,
         body: JSON.stringify({
             date: testDate1, service: 'indrive', price: 135.5, origin: 'entrance', destination: 'Hermosillo',
-            screenshot: samplePng3, receiptDhash: '5566778899aabbcc', receiptFolio: 'IND-987654'
+            screenshot: samplePng3, receiptDhash: '5566778899aabbcc', receiptFolio: 'IND-987654', cfdiXml: uniqueCfdiXml(135.5, testDate1)
         })
     });
     if (dupFolio.status !== 409 || dupFolio.data.duplicate?.layer !== 'folio') {
@@ -270,7 +281,7 @@ function listenFirstSseEvent(url, eventName, timeoutMs = 4000) {
         headers: workerHdr,
         body: JSON.stringify({
             date: testDate2, service: 'indrive', price: 135.5, origin: 'departure', destination: 'Hermosillo',
-            screenshot: samplePng4, receiptDhash: 'a1b2c3d4e5f60707'
+            screenshot: samplePng4, receiptDhash: 'a1b2c3d4e5f60707', cfdiXml: uniqueCfdiXml(135.5, testDate2)
         })
     });
     if (probDup.trip.duplicateOfId !== indriveTrip.trip.id) {

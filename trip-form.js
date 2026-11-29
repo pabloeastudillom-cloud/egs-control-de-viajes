@@ -142,7 +142,7 @@ const TripForm = {
                         </div>
 
                         <div class="form-group full-width">
-                            <label class="form-label" for="trip-cfdi-input">Factura XML CFDI 4.0 (Opcional · Validación SAT)</label>
+                            <label class="form-label" for="trip-cfdi-input">Factura XML CFDI 4.0 ${this.editingId ? '(Opcional al editar)' : '<span class="required">*</span>'}</label>
                             <div class="config-row" style="align-items:center;">
                                 <input class="form-input" type="file" id="trip-cfdi-input" accept=".xml,text/xml,application/xml" onchange="TripForm.handleCfdiSelect(event)">
                                 <button type="button" class="btn btn-secondary btn-sm" id="cfdi-clear-btn" style="display:none;" onclick="TripForm.clearCfdi()">Quitar XML</button>
@@ -194,6 +194,7 @@ const TripForm = {
         if (!form.tripType.value) missing.push('tipo de viaje');
         if (!form.location.value) missing.push('ubicación');
         if (!this.screenshotData) missing.push('captura de pantalla');
+        if (!this.editingId && !this.cfdiXml) missing.push('factura XML CFDI 4.0');
         return missing;
     },
 
@@ -421,6 +422,7 @@ const TripForm = {
                     this.cfdiXml = null;
                     if (statusEl) statusEl.innerHTML = `<div class="scan-status-banner blocked">🚫 ${TripDB.escapeHtml(parsed.duplicateReason || 'UUID duplicado')}</div>`;
                     if (clearBtn) clearBtn.style.display = '';
+                    this.updateSubmitState();
                     return;
                 }
                 this.cfdiXml = xml;
@@ -448,6 +450,7 @@ const TripForm = {
             if (statusEl) statusEl.innerHTML = `<div class="scan-status-banner warn">⚠ ${TripDB.escapeHtml(err.message || 'XML CFDI inválido')}</div>`;
             if (clearBtn) clearBtn.style.display = '';
         }
+        this.updateSubmitState();
     },
 
     clearCfdi() {
@@ -458,6 +461,7 @@ const TripForm = {
         if (statusEl) statusEl.innerHTML = '';
         const clearBtn = document.getElementById('cfdi-clear-btn');
         if (clearBtn) clearBtn.style.display = 'none';
+        this.updateSubmitState();
     },
 
     removeScreenshot() {
