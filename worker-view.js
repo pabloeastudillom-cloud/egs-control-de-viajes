@@ -352,11 +352,11 @@ const WorkerView = {
                         </div>
                         <div id="w-scan-banner" style="margin-bottom: 14px;"></div>
 
-                        <!-- MANDATORY CFDI 4.0 XML -->
+                        <!-- OPTIONAL CFDI 4.0 XML -->
                         <div class="express-field-block" style="margin-bottom: 16px;">
                             <div class="express-step-label">
-                                <span>Factura XML CFDI 4.0 <span class="required">*</span></span>
-                                <span class="express-step-hint">Obligatoria · Validación SAT</span>
+                                <span>Factura XML CFDI 4.0</span>
+                                <span class="express-step-hint">Opcional · Validación SAT</span>
                             </div>
                             <div class="config-row" style="align-items:center;">
                                 <input class="form-input" type="file" id="w-cfdi-input" accept=".xml,text/xml,application/xml" onchange="WorkerView.handleCfdiSelect(event)">
@@ -447,7 +447,7 @@ const WorkerView = {
                         </div>
 
                         <div id="w-form-checklist" class="form-checklist-hint">
-                            Falta: comprobante, factura XML, monto
+                            Falta: comprobante, monto
                         </div>
 
                         <button type="submit" class="btn btn-primary express-submit-btn" id="w-submit-btn" disabled>
@@ -497,7 +497,6 @@ const WorkerView = {
         const price = parseFloat(document.getElementById('w-trip-price')?.value);
         const dateVal = document.getElementById('w-trip-date')?.value;
         if (!this.screenshotData) missing.push('captura del recibo');
-        if (!this.cfdiXml) missing.push('factura XML CFDI 4.0');
         if (isNaN(price) || price <= 0) missing.push('costo del viaje');
         if (!this.selectedService) missing.push('servicio');
         if (!this.selectedType) missing.push('tipo de viaje');

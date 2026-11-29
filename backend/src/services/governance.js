@@ -195,7 +195,7 @@ function buildAuditDossier(month) {
 /**
  * Calcula Trust Score (0-100) y carril (green/amber/red) + elegibilidad Green Lane.
  */
-function computeTrustScore({ workerId, date, price, hasScreenshot = true, duplicateOfId = null, policyFlags = [], cfdiVerified = false }) {
+function computeTrustScore({ workerId, date, price, hasScreenshot = true, duplicateOfId = null, policyFlags = [], cfdiAttached = false, cfdiVerified = false }) {
     const cap = getReimbursementCap();
     const policy = getPolicy();
     let score = 100;
@@ -241,7 +241,7 @@ function computeTrustScore({ workerId, date, price, hasScreenshot = true, duplic
         score -= 5;
         signals.push({ code: 'no_clabe', delta: -5, label: 'Sin CLABE SPEI validada' });
     }
-    if (!cfdiVerified) {
+    if (cfdiAttached && !cfdiVerified) {
         score -= 15;
         signals.push({ code: 'cfdi_mismatch', delta: -15, label: 'El total del XML CFDI difiere del costo capturado' });
     }

@@ -376,33 +376,39 @@ router.post('/', requireAuth, optionalScreenshotUpload, (req, res) => {
         return res.status(400).json({ error: 'Debes subir la captura de pantalla del recibo para enviar el viaje' });
     }
 
-    // Validación obligatoria de Factura Fiscal CFDI 4.0 XML
+    // Factura Fiscal CFDI 4.0 XML: obligatoria para Admin, opcional para Agentes
     const rawCfdiXml = typeof body.cfdiXml === 'string' ? body.cfdiXml.trim() : '';
-    if (!rawCfdiXml) {
+    if (isAdmin && !rawCfdiXml) {
         if (req.file && fs.existsSync(req.file.path)) { try { fs.unlinkSync(req.file.path); } catch { /* ignore */ } }
         tryDeleteOrphanUpload(screenshotUrl);
         return res.status(400).json({ error: 'Debes adjuntar la factura XML CFDI 4.0 para registrar el viaje' });
     }
-    const parsedCfdi = parseCfdiXml(rawCfdiXml);
-    if (!parsedCfdi.valid) {
-        if (req.file && fs.existsSync(req.file.path)) { try { fs.unlinkSync(req.file.path); } catch { /* ignore */ } }
-        tryDeleteOrphanUpload(screenshotUrl);
-        return res.status(400).json({ error: parsedCfdi.error || 'XML CFDI inválido' });
+    let cfdiUuid = null;
+    let cfdiRfcEmisor = null;
+    let cfdiTotal = null;
+    let cfdiVerified = 0;
+    if (rawCfdiXml) {
+        const parsedCfdi = parseCfdiXml(rawCfdiXml);
+        if (!parsedCfdi.valid) {
+            if (req.file && fs.existsSync(req.file.path)) { try { fs.unlinkSync(req.file.path); } catch { /* ignore */ } }
+            tryDeleteOrphanUpload(screenshotUrl);
+            return res.status(400).json({ error: parsedCfdi.error || 'XML CFDI inválido' });
+        }
+        const dupCfdi = findDuplicateCfdi(db, parsedCfdi.uuid);
+        if (dupCfdi) {
+            if (req.file && fs.existsSync(req.file.path)) { try { fs.unlinkSync(req.file.path); } catch { /* ignore */ } }
+            tryDeleteOrphanUpload(screenshotUrl);
+            return res.status(409).json({
+                error: `Factura CFDI repetida: el UUID ${parsedCfdi.uuid} ya está registrado en el Viaje #${dupCfdi.id}.`,
+                code: 'DUPLICATE_CFDI',
+                duplicateTripId: Number(dupCfdi.id)
+            });
+        }
+        cfdiUuid = parsedCfdi.uuid;
+        cfdiRfcEmisor = parsedCfdi.rfcEmisor || '';
+        cfdiTotal = parsedCfdi.total;
+        cfdiVerified = Math.abs(parsedCfdi.total - price) <= 2 ? 1 : 0;
     }
-    const dupCfdi = findDuplicateCfdi(db, parsedCfdi.uuid);
-    if (dupCfdi) {
-        if (req.file && fs.existsSync(req.file.path)) { try { fs.unlinkSync(req.file.path); } catch { /* ignore */ } }
-        tryDeleteOrphanUpload(screenshotUrl);
-        return res.status(409).json({
-            error: `Factura CFDI repetida: el UUID ${parsedCfdi.uuid} ya está registrado en el Viaje #${dupCfdi.id}.`,
-            code: 'DUPLICATE_CFDI',
-            duplicateTripId: Number(dupCfdi.id)
-        });
-    }
-    const cfdiUuid = parsedCfdi.uuid;
-    const cfdiRfcEmisor = parsedCfdi.rfcEmisor || '';
-    const cfdiTotal = parsedCfdi.total;
-    const cfdiVerified = Math.abs(parsedCfdi.total - price) <= 2 ? 1 : 0;
 
     const cap = getReimbursementCap();
     const reimbursed = cap > 0 ? Math.min(price, cap) : price;
@@ -422,6 +428,7 @@ router.post('/', requireAuth, optionalScreenshotUpload, (req, res) => {
         hasScreenshot: !!screenshotUrl,
         duplicateOfId,
         policyFlags,
+        cfdiAttached: !!cfdiUuid,
         cfdiVerified: !!cfdiVerified
     });
     const trustSignalsJson = JSON.stringify(trust.signals || []);

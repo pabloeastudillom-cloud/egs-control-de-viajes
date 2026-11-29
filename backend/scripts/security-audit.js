@@ -180,13 +180,19 @@ async function login(identifier, password) {
             method: 'POST', token: worker.token,
             body: { service: 'uber', origin: 'entrance', destination: 'Hermosillo', date: '2026-04-08', price: 85, screenshot: uniquePng(), receiptDhash: randDhash(), cfdiXml: sampleXml }
         });
-        const noCfdi = await call('/api/trips', {
+        const workerNoCfdi = await call('/api/trips', {
             method: 'POST', token: worker.token,
             body: { service: 'uber', origin: 'entrance', destination: 'Hermosillo', date: '2026-04-08', price: 85, screenshot: uniquePng(), receiptDhash: randDhash() }
         });
-        assert(noCfdi.status === 400, `viaje sin factura XML debe rechazarse con 400 (dio ${noCfdi.status})`);
+        assert(workerNoCfdi.status === 201 && workerNoCfdi.data.trip?.id, `agente debe poder subir viaje sin XML (dio ${workerNoCfdi.status})`);
+        created.push(workerNoCfdi.data.trip.id);
+        const adminNoCfdi = await call('/api/trips', {
+            method: 'POST', token: A,
+            body: { workerId: 'EMP-001', workerName: 'Carlos López', service: 'uber', origin: 'entrance', destination: 'Hermosillo', date: '2026-04-09', price: 85, screenshot: uniquePng(), receiptDhash: randDhash() }
+        });
+        assert(adminNoCfdi.status === 400, `admin sin factura XML debe rechazarse con 400 (dio ${adminNoCfdi.status})`);
         assert(dupCfdi.status === 409 && dupCfdi.data.code === 'DUPLICATE_CFDI', `UUID CFDI repetido debe dar 409 (dio ${dupCfdi.status})`);
-        ok('Validador CFDI 4.0 XML: obligatorio (400 sin XML), UUID extraído y bloqueo 409 por UUID duplicado');
+        ok('Validador CFDI 4.0 XML: opcional para agentes (201), obligatorio para admin (400) y bloqueo 409 duplicado');
 
         const wi = await call('/api/reports/what-if?cap=80&excludeWeekends=true', { token: A });
         assert(wi.status === 200 && wi.data.simulatedCap === 80 && wi.data.savings >= 0 && Array.isArray(wi.data.bySede), 'What-If CFO debe proyectar ahorro');
@@ -216,10 +222,10 @@ async function login(identifier, password) {
         const compressibleAssets = [
             ['/', 'index.html'],
             ['/sw.js', 'sw.js'],
-            ['/index.css?v=42', 'index.css'],
-            ['/app.js?v=42', 'app.js'],
-            ['/dashboard.js?v=42', 'dashboard.js'],
-            ['/reports.js?v=42', 'reports.js']
+            ['/index.css?v=43', 'index.css'],
+            ['/app.js?v=43', 'app.js'],
+            ['/dashboard.js?v=43', 'dashboard.js'],
+            ['/reports.js?v=43', 'reports.js']
         ];
         let rootEtag = null;
         for (const [reqPath, diskRel] of compressibleAssets) {
