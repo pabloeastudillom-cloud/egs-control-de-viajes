@@ -312,6 +312,7 @@ const WorkerView = {
         this.receiptDhash = null;
         this.receiptFolio = null;
         this.ocrMeta = null;
+        this.cfdiXml = null;
         this.duplicateBlocked = false;
 
         const today = new Date().toISOString().split('T')[0];
@@ -350,6 +351,18 @@ const WorkerView = {
                             </div>
                         </div>
                         <div id="w-scan-banner" style="margin-bottom: 14px;"></div>
+
+                        <!-- OPTIONAL CFDI 4.0 XML -->
+                        <div class="express-field-block" style="margin-bottom: 16px;">
+                            <div class="express-step-label">
+                                <span>Factura XML CFDI 4.0 (Opcional · Validación SAT)</span>
+                            </div>
+                            <div class="config-row" style="align-items:center;">
+                                <input class="form-input" type="file" id="w-cfdi-input" accept=".xml,text/xml,application/xml" onchange="WorkerView.handleCfdiSelect(event)">
+                                <button type="button" class="btn btn-secondary btn-sm" id="w-cfdi-clear-btn" style="display:none;" onclick="WorkerView.clearCfdi()">Quitar XML</button>
+                            </div>
+                            <div id="w-cfdi-status" style="margin-top:6px;"></div>
+                        </div>
 
                         <!-- PRICE -->
                         <div class="express-step-label">
@@ -738,6 +751,7 @@ const WorkerView = {
         this.receiptDhash = null;
         this.receiptFolio = null;
         this.ocrMeta = null;
+        this.cfdiXml = null;
         this.duplicateBlocked = false;
         const banner = document.getElementById('w-scan-banner');
         if (banner) banner.innerHTML = '';
@@ -760,6 +774,59 @@ const WorkerView = {
             `;
         }
         this.updateSubmitState();
+    },
+
+    async handleCfdiSelect(event) {
+        const file = event.target?.files?.[0];
+        const statusEl = document.getElementById('w-cfdi-status');
+        const clearBtn = document.getElementById('w-cfdi-clear-btn');
+        if (!file) { this.clearCfdi(); return; }
+        try {
+            const xml = await file.text();
+            if (ApiClient.isEnabled()) {
+                const parsed = await ApiClient.parseCfdi(xml);
+                if (parsed.duplicateTripId) {
+                    this.cfdiXml = null;
+                    if (statusEl) statusEl.innerHTML = `<div class="scan-status-banner blocked">🚫 ${TripDB.escapeHtml(parsed.duplicateReason || 'UUID duplicado')}</div>`;
+                    if (clearBtn) clearBtn.style.display = '';
+                    return;
+                }
+                this.cfdiXml = xml;
+                const priceEl = document.getElementById('w-trip-price');
+                if (priceEl && !priceEl.value && parsed.total > 0) {
+                    priceEl.value = Number(parsed.total).toFixed(2);
+                    this.updatePreview();
+                }
+                const dateEl = document.getElementById('w-trip-date');
+                if (dateEl && parsed.fecha && /^\d{4}-\d{2}-\d{2}$/.test(parsed.fecha)) {
+                    dateEl.value = parsed.fecha;
+                    this.onManualDate();
+                }
+                if (statusEl) {
+                    statusEl.innerHTML = `<div class="scan-status-banner ok">✓ CFDI 4.0 válido · UUID <code>${TripDB.escapeHtml(parsed.uuid)}</code> · ${TripDB.formatCurrency(parsed.total)}${parsed.rfcEmisor ? ` · RFC ${TripDB.escapeHtml(parsed.rfcEmisor)}` : ''}</div>`;
+                }
+                if (clearBtn) clearBtn.style.display = '';
+                this.updateSubmitState();
+            } else {
+                this.cfdiXml = xml;
+                if (statusEl) statusEl.innerHTML = '<div class="scan-status-banner ok">✓ XML adjunto localmente</div>';
+                if (clearBtn) clearBtn.style.display = '';
+            }
+        } catch (err) {
+            this.cfdiXml = null;
+            if (statusEl) statusEl.innerHTML = `<div class="scan-status-banner warn">⚠ ${TripDB.escapeHtml(err.message || 'XML CFDI inválido')}</div>`;
+            if (clearBtn) clearBtn.style.display = '';
+        }
+    },
+
+    clearCfdi() {
+        this.cfdiXml = null;
+        const inp = document.getElementById('w-cfdi-input');
+        if (inp) inp.value = '';
+        const statusEl = document.getElementById('w-cfdi-status');
+        if (statusEl) statusEl.innerHTML = '';
+        const clearBtn = document.getElementById('w-cfdi-clear-btn');
+        if (clearBtn) clearBtn.style.display = 'none';
     },
 
     async handleSubmit(e) {
@@ -785,7 +852,8 @@ const WorkerView = {
             screenshot: this.screenshotData,
             receiptDhash: this.receiptDhash,
             receiptFolio: this.receiptFolio,
-            ocrMeta: this.ocrMeta
+            ocrMeta: this.ocrMeta,
+            cfdiXml: this.cfdiXml
         };
 
         // Remember preferences for next trip (<10s next time!)
@@ -799,10 +867,13 @@ const WorkerView = {
             const saved = await TripDB.addTrip(trip);
             if (saved?.isQueuedOffline) {
                 App.showToast('Sin conexión: viaje guardado en cola local y se enviará automáticamente al volver la red.', 'info');
+            } else if (saved?.autoApproved) {
+                App.showToast('⚡ Viaje auto-aprobado al instante (Carril Verde)', 'success');
             } else {
                 App.showToast('Viaje enviado para aprobación', 'success');
             }
             this.screenshotData = null;
+            this.cfdiXml = null;
             await this.renderAddTrip();
         } catch (err) {
             App.showToast(err.message || 'Error al guardar el viaje', 'error');
@@ -957,6 +1028,10 @@ const WorkerView = {
                                             <td><span class="badge badge-${t.service}">${TripDB.formatServiceLabel(t.service)}</span></td>
                                             <td>
                                                 ${TripDB.formatStatusBadge(t.status, t)}
+                                                <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">
+                                                    ${TripDB.formatCfdiBadge(t)}
+                                                    ${t.autoApproved ? TripDB.formatTrustBadge(t) : ''}
+                                                </div>
                                                 ${(t.policyFlags || []).map(f => `<div class="policy-flag-pill" title="${TripDB.escapeHtml(f.message)}">⚑ ${TripDB.escapeHtml(f.message)}</div>`).join('')}
                                                 ${t.status === 'rejected' && t.rejectionReason ? `<div style="font-size: 0.72rem; color: var(--danger); margin-top: 3px;">${TripDB.escapeHtml(t.rejectionReason)}</div>` : ''}
                                             </td>

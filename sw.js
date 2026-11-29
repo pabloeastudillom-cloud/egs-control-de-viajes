@@ -1,4 +1,4 @@
-const CACHE_NAME = 'trip-tracker-v40';
+const CACHE_NAME = 'trip-tracker-v41';
 const ASSETS_TO_CACHE = [
     '/',
     '/index.html',

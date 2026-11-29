@@ -195,10 +195,10 @@ async function login(identifier, password) {
         const compressibleAssets = [
             ['/', 'index.html'],
             ['/sw.js', 'sw.js'],
-            ['/index.css?v=40', 'index.css'],
-            ['/app.js?v=40', 'app.js'],
-            ['/dashboard.js?v=40', 'dashboard.js'],
-            ['/reports.js?v=40', 'reports.js']
+            ['/index.css?v=41', 'index.css'],
+            ['/app.js?v=41', 'app.js'],
+            ['/dashboard.js?v=41', 'dashboard.js'],
+            ['/reports.js?v=41', 'reports.js']
         ];
         let rootEtag = null;
         for (const [reqPath, diskRel] of compressibleAssets) {
