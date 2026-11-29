@@ -1,0 +1,42 @@
+services:
+  - type: web
+    name: egs-control-de-viajes
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: oregon
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "4000"
+      - key: HOST
+        value: "0.0.0.0"
+      - key: DATA_DIR
+        value: /app/backend/data
+      - key: UPLOADS_DIR
+        value: /app/backend/data/uploads
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGIN
+        value: "*"
+      - key: DEFAULT_REIMBURSEMENT_CAP
+        value: "120"
+      - key: DEFAULT_ADMIN_PIN
+        value: "1234"
+      - key: APP_TIMEZONE
+        value: America/Hermosillo
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+    # Nota: El plan Free usa almacenamiento efímero (los datos de SQLite y fotos subidas se reinician en cada redeploy).
+    # Cuando pases a producción real (~$7 USD/mes en plan Starter):
+    # 1) Cambia `plan: free` por `plan: starter` arriba y cambia `DEFAULT_ADMIN_PIN`.
+    # 2) Descomenta el bloque `disk:` de abajo para que la base de datos SQLite y comprobantes nunca se borren:
+    # disk:
+    #   name: egs-trips-data
+    #   mountPath: /app/backend/data
+    #   sizeGB: 5

@@ -1,0 +1,33 @@
+# Dependencies
+node_modules
+**/node_modules
+
+# Mobile workspace (excluded from backend/web server image)
+mobile
+mobile/**
+
+# Local runtime data, receipt uploads & SQLite databases
+backend/data
+backend/uploads
+*.db
+*.db*
+**/*.db*
+*.sqlite
+*.sqlite*
+
+# Environment files & secrets
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!backend/.env.example
+
+# Version control, logs & local documentation
+.git
+.gitignore
+*.log
+npm-debug.log*
+README.md
+google-apps-script.gs
+backend/scripts

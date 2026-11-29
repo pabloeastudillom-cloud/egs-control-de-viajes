@@ -1,0 +1,40 @@
+{
+  "expo": {
+    "name": "EGS Control de Viajes",
+    "slug": "egs-control-viajes",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "backgroundColor": "#090d16"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.egs.tripTracker",
+      "infoPlist": {
+        "NSCameraUsageDescription": "EGS Viajes usa la cámara para tomar foto del comprobante de tu viaje.",
+        "NSPhotoLibraryUsageDescription": "EGS Viajes accede a tu galería para adjuntar capturas de pantalla de Uber o Didi."
+      }
+    },
+    "android": {
+      "package": "com.egs.triptracker",
+      "adaptiveIcon": {
+        "backgroundColor": "#090d16"
+      },
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.READ_MEDIA_IMAGES"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Permite adjuntar capturas de recibos de Uber o Didi.",
+          "cameraPermission": "Permite tomar foto de tus comprobantes de transporte."
+        }
+      ],
+      "expo-secure-store"
+    ]
+  }
+}

@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+backend/node_modules/
+mobile/node_modules/
+**/node_modules/
+
+# Mobile build & signing artifacts
+mobile/.expo/
+mobile/dist/
+mobile/web-build/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Environment files & secrets (keep examples)
+.env
+.env.*
+backend/.env
+backend/.env.*
+!.env.example
+!backend/.env.example
+
+# Local SQLite database, backups & uploaded receipts
+backend/data/
+backend/uploads/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# OS & logs
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
